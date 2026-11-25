@@ -1,0 +1,14 @@
+# Simulink 빌드 산출물
+slprj/
+*.slxc
+*.autosave
+*.asv
+codegen/
+*_ert_rtw/
+*_grt_rtw/
+# 실행 기록 (5회 집계 원본은 docs/ 로 따로 정리해서 넣음)
+logs/*
+!logs/.gitkeep
+# PC마다 절대경로가 박히는 배 모델 (스크립트가 만듦)
+*.urdf
+__pycache__/

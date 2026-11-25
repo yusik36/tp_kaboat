@@ -1,0 +1,54 @@
+%% setup.m  경로·파라미터를 한 번에 올림
+%  MATLAB 에서 이 파일을 실행한 뒤 Simulink 모델을 Run
+%  좌표: 임무 지점은 요구조건 문서와 같은 ENU(동 x_e, 북 y_e)로 적고,
+%        여기서 한 번만 NED(북 x_n, 동 y_n)로 바꿈. 모델 안은 전부 NED
+
+root = fileparts(mfilename('fullpath'));
+addpath(fullfile(root, 'simulink'), fullfile(root, 'scripts'));
+
+%% ROS 2
+% Simulink 블록은 ROS 네트워크 프로필, MATLAB ros2* 함수는 환경변수를 봄 (W09 교훈)
+setenv('ROS_DOMAIN_ID', '7');
+
+%% 시간
+Ts_ctrl = 0.05;            % 차트·제어 주기 [s] (W08 관례)
+
+%% 임무 지점 (ENU, 요구조건 3장)
+enu.start  = [  0.0, -32.0];
+enu.wp1    = [  0.0,  10.0];
+enu.wp2    = [-20.0, -14.0];
+enu.gate_y = [-26.0, -20.5, -15.0, -9.5, -4.0, 1.5];   % 게이트 6쌍의 북 좌표
+enu.gate_x = [  0.0,   2.6,   2.6,  0.0, -2.6, -2.6];  % 게이트 6쌍의 중심 동 좌표
+enu.bay_x  = [-8.6, 0.0, 8.6];                         % 도킹 베이 중심 (서, 가운데, 동)
+enu.bay_y_in   = 22.5;                                 % 베이 입구 북 좌표
+enu.bay_y_back = 29.8;                                 % 베이 뒷벽 북 좌표
+enu.dock_look  = [0.0, 14.0];                          % 표식 관측점 (12 m 안에서 모양 판정)
+enu.buoy   = [-31, 28; -57, 23; -42, 7];               % 탐색 순서: 빨강, 초록, 노랑
+buoy_dir   = [ +1; +1; -1 ];                           % +1 시계(우현선회), -1 반시계(좌현선회)
+enu.fin_x  = -70.0;                                    % 종료선 동 좌표
+fence_enu  = [-70, -30, -46, -8];                      % 가상경계선 [동 최소, 동 최대, 북 최소, 북 최대]
+
+enu2ned = @(p) [p(:,2), p(:,1)];                       % [x_e y_e] -> [x_n y_n]
+ned.start     = enu2ned(enu.start);
+ned.wp1       = enu2ned(enu.wp1);
+ned.wp2       = enu2ned(enu.wp2);
+ned.gates     = enu2ned([enu.gate_x(:), enu.gate_y(:)]);
+ned.dock_look = enu2ned(enu.dock_look);
+ned.buoy      = enu2ned(enu.buoy);
+
+%% 판정 문턱 (채점 문턱보다 빡빡하게)
+R_hold   = 3.0;    % 위치유지 반경 [m]        (채점 5 m)
+V_hold   = 0.08;   % 정지 속력 [m/s]          (채점 0.1 m/s)
+T_hold   = 6.0;    % 연속 유지 시간 [s]       (채점 5 s)
+R_orbit  = 5.0;    % 탐색 선회 반경 [m]
+psi_tol  = 5;      % 도킹 정렬 자세오차 [deg]
+U_align  = 0.20;   % 도킹 정렬 전진속력 [m/s] (채점 0.25 m/s)
+N_conf   = 10;     % 베이 판정 연속 횟수
+
+%% 상태 타임아웃 [s] (안전장치. 1단계 실측 뒤 조정)
+T_out = struct('Init',30, 'GateFollow',60, 'Hold',60, ...
+               'DockSelect',30, 'DockApproach',60, 'DockAlign',30, ...
+               'DockCrab',60, 'DockHold',20, 'DockExit',60, ...
+               'SearchGo',60, 'SearchOrbit',90, 'Avoid',180);
+
+fprintf('setup 완료: ROS_DOMAIN_ID=%s, Ts_ctrl=%.2f s\n', getenv('ROS_DOMAIN_ID'), Ts_ctrl);

@@ -27,8 +27,9 @@ rms_ = @(e) sqrt(mean(e.^2));
 R.u_rms  = rms_(u - u_ref);
 R.v_rms  = rms_(v - v_ref);
 R.r_rms  = rad2deg(rms_(r - r_ref));
-R.v_corr = corr(v, v_ref);
-R.r_corr = corr(r, r_ref);
+cc = @(a, b) subsref(corrcoef(a, b), struct('type', '()', 'subs', {{1, 2}}));  % 통계 툴박스 없이
+R.v_corr = cc(v, v_ref);
+R.r_corr = cc(r, r_ref);
 R.gps_rms = rms_(hypot(x_n - xt, y_n - yt));
 R.u_max = max(abs(u));  R.v_max = max(abs(v));  R.r_max = rad2deg(max(abs(r)));
 

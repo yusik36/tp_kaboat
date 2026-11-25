@@ -12,3 +12,5 @@ logs/*
 # PC마다 절대경로가 박히는 배 모델 (스크립트가 만듦)
 *.urdf
 __pycache__/
+# ROS Toolbox 가 Subscribe 블록 실행 때 만드는 변환 함수
++bus_conv_fcns/

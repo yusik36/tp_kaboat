@@ -46,9 +46,15 @@ U_align  = 0.20;   % 도킹 정렬 전진속력 [m/s] (채점 0.25 m/s)
 N_conf   = 10;     % 베이 판정 연속 횟수
 
 %% 상태 타임아웃 [s] (안전장치. 1단계 실측 뒤 조정)
-T_out = struct('Init',30, 'GateFollow',60, 'Hold',60, ...
-               'DockSelect',30, 'DockApproach',60, 'DockAlign',30, ...
-               'DockCrab',60, 'DockHold',20, 'DockExit',60, ...
-               'SearchGo',60, 'SearchOrbit',90, 'Avoid',180);
+%  타임아웃은 구간(바깥 상자) 단위로 걸고, 탐색만 부표마다 검.
+%  구간 안 어디서 멈췄는지는 mode 로그로 보임. 넘기면 fail 비트를 세우고 다음 구간으로 감
+To_Gate  = 60;     % GateRun
+To_Hold  = 60;     % HoldWP1, HoldWP2 각각
+To_Dock  = 200;    % Dock 전체 (선택~빠져나옴)
+To_SGo   = 60;     % 부표 하나로 가는 데
+To_SOrb  = 90;     % 부표 하나를 도는 데
+To_Avoid = 180;    % Avoid
+
+%  fail 비트: GateRun 1, HoldWP1 2, Dock 4, Search 8, HoldWP2 16, Avoid 32
 
 fprintf('setup 완료: ROS_DOMAIN_ID=%s, Ts_ctrl=%.2f s\n', getenv('ROS_DOMAIN_ID'), Ts_ctrl);

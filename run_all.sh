@@ -22,8 +22,11 @@ done
 [ -n "$CAP" ] || { echo "강의 저장소를 못 찾음. CAPSTONE_DIR=<경로> bash run_all.sh 로 지정"; exit 1; }
 TP="$CAP/1_2026-2학기_강의자료/60-텀프로젝트"
 
+# ROS setup.bash 는 정의 안 된 변수를 읽으므로 source 하는 동안만 set -u 를 끔
+set +u
 source /opt/ros/humble/setup.bash
 source "$VRX_WS/install/setup.bash"
+set -u
 
 echo "ROS_DOMAIN_ID=$ROS_DOMAIN_ID  GZ_PARTITION=$GZ_PARTITION"
 echo "강의 저장소 : $CAP"

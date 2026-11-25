@@ -8,7 +8,13 @@ addpath(fullfile(root, 'simulink'), fullfile(root, 'scripts'));
 
 %% ROS 2
 % Simulink 블록은 ROS 네트워크 프로필, MATLAB ros2* 함수는 환경변수를 봄 (W09 교훈)
-setenv('ROS_DOMAIN_ID', '7');
+ros_domain_id = '7';
+setenv('ROS_DOMAIN_ID', ros_domain_id);
+
+%% 항법 (TP_manual_setup.m 과 같은 값)
+lat0  = 35.1862095;   % [deg] 가제보 ENU 원점(동 0, 북 0)의 위도
+lon0  = 128.5665903;  % [deg] 경도
+d_gps = 0.85;         % [m]   GPS 안테나가 선체 중심 뒤로 떨어진 거리
 
 %% 시간
 Ts_ctrl = 0.05;            % 차트·제어 주기 [s] (W08 관례)

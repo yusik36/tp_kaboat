@@ -1,0 +1,83 @@
+function [gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = ...
+         tp_monitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, G)
+%TP_MONITOR  MissionFSM 에 넣을 판정 플래그 (MissionMonitor 블록이 부름). 좌표는 NED
+%
+%   gate_cnt   게이트선(북 좌표)을 순서대로 넘은 수. GateRun 동안만 셈
+%   at_pt      지금 목표점(Guidance 의 tgt)까지 R_pt 안 (이동 mode 는 R_pt_go)
+%   hold_ok    목표점 R_hold 안 + 속력 V_hold 이하가 T_hold 동안 이어짐 (위치유지·베이 안 정지)
+%   align_ok   자세오차 psi_tol 안 + |u| < U_align (도킹 정렬)
+%   bay_id     지정 표식과 맞는 베이. 1단계는 관측점에 닿으면 G.bay_fixed (2단계에서 인지로 바꿈)
+%   bay_conf   같은 bay_id 가 이어진 스텝 수
+%   orbit_deg  부표 둘레를 규정 방향으로 돈 누적 각 [deg]. 궤도 근처에 오면 세기 시작 (W08 TurnCount)
+%   fin_cross  종료선(동 -70) 을 넘음
+%#codegen
+
+persistent mode_prev k_prev cnt t_hold conf armed th_prev acc
+if isempty(mode_prev)
+    mode_prev = -1; k_prev = -1; cnt = 0; t_hold = 0; conf = 0; armed = 0; th_prev = 0; acc = 0;
+end
+m = round(mode);  kk = min(max(round(k), 1), 3);
+if m ~= mode_prev || kk ~= k_prev
+    t_hold = 0;  conf = 0;  armed = 0;  acc = 0;
+    if m == 1 && mode_prev ~= 1, cnt = 0; end
+end
+mode_prev = m;  k_prev = kk;
+
+% 게이트: 다음 게이트선을 넘을 때마다 하나씩
+if m == 1 && cnt < numel(G.gate_xn)
+    if x_n > G.gate_xn(cnt + 1), cnt = cnt + 1; end
+end
+gate_cnt = cnt;
+
+d = sqrt((tgt_x - x_n)^2 + (tgt_y - y_n)^2);
+if m == 9 || m == 4 || m == 3
+    at_pt = double(d < G.R_pt_go);
+else
+    at_pt = double(d < G.R_pt);
+end
+
+spd = sqrt(u^2 + v^2);
+if (m == 2 || m == 7 || m == 11) && d < G.R_hold && spd < G.V_hold
+    t_hold = t_hold + G.Ts;
+else
+    t_hold = 0;
+end
+hold_ok = double(t_hold >= G.T_hold);
+
+e = psi_ref - psi;  e = atan2(sin(e), cos(e));
+align_ok = double(m == 5 && abs(e) < G.psi_tol && abs(u) < G.U_align);
+
+bay_id = 0;
+if m == 3 && d < G.R_pt_go
+    bay_id = G.bay_fixed;
+    conf = conf + 1;
+else
+    conf = 0;
+end
+bay_conf = conf;
+
+% 선회 각: 궤도 반경 근처(0.3 rd)에 들어온 뒤부터, 규정 방향(시계 +)으로 돈 각만 더함
+if m == 10
+    dx = x_n - G.buoy(kk,1);  dy = y_n - G.buoy(kk,2);
+    r = sqrt(dx^2 + dy^2);  th = atan2(dy, dx);
+    if armed < 0.5
+        if abs(r - G.rd) <= 0.3*G.rd, armed = 1; th_prev = th; end
+    else
+        dth = th - th_prev;  dth = atan2(sin(dth), cos(dth));
+        acc = acc + G.dir(kk)*dth;       % NED 에서 theta 증가 = 시계방향
+        th_prev = th;
+    end
+end
+orbit_deg = acc*180/pi;
+% 360° 를 넘겨도 다음 목표 쪽으로 빠져나갈 수 없는 자리면(직선이 부표 원 안을 지나면) 조금 더 돎
+%   다음 목표 방향과 부표 바깥 방향의 내적이 양수 = 원 밖으로 나가며 출발
+if m == 10 && orbit_deg >= 360
+    dx = x_n - G.buoy(kk,1);  dy = y_n - G.buoy(kk,2);
+    nx = G.orbit_next(kk,1) - x_n;  ny = G.orbit_next(kk,2) - y_n;
+    if dx*nx + dy*ny < 0
+        orbit_deg = 359.9;
+    end
+end
+
+fin_cross = double(y_n < G.fin_yn);
+end

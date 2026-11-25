@@ -77,4 +77,54 @@ To_Avoid = 180;    % Avoid
 
 %  fail 비트: GateRun 1, HoldWP1 2, Dock 4, Search 8, HoldWP2 16, Avoid 32
 
+%% 오프라인 운동모델 (TP_manual_setup.m 5절, W06 과 같은 값)
+m_usv = 226.5;   Izz = 653;
+Xu = 100;  Xuu = 150;  Yv = 100;  Yvv = 100;  Nr = 800;  Nrr = 800;
+usv_p = [m_usv; Izz; Xu; Xuu; Yv; Yvv; Nr; Nrr; half_beam; l_bow];
+x0_off = [0; 0; 0; ned.start(1); ned.start(2); 0];     % [u v r x_n y_n psi] 출발선, 북향
+
+%% 유도·판정 파라미터 구조체 G (tp_guidance.m, tp_monitor.m 이 씀). 좌표는 전부 NED
+%  1단계 뼈대: 문서에 나온 좌표를 그대로 따라감. 인지(표식·VFH)는 2단계에서 갈아 끼움
+psi_W = -pi/2;                                         % 서향 (NED)
+G = struct();
+G.Kp_ned  = Kp_ned;
+G.U_gate  = 0.8;     % 항로추종 속력 [m/s]
+G.U_tr    = 1.0;     % 이동 속력 [m/s]
+G.U_orbit = 0.8;     % 부표 선회 속력 [m/s]
+G.U_avoid = 0.7;     % 장애물 구간 속력 [m/s]
+G.V_crab  = 0.35;    % 옆걸음 기준점이 미끄러지는 속력 [m/s] (계단 지령 대신 램프, D6)
+G.slow    = 0.25;    % 이동 속력 = min(U_tr, slow*남은거리) — 정지점 앞 감속 [1/s]
+G.R_goto  = 3.0;     % 이보다 가까우면 위치 mode 로 바꿈 [m]
+G.Delta   = 4.0;     % LOS 전방거리 [m] (게이트 간격 5.5 m 에 맞춰 W08 의 10 보다 짧게)
+G.R_los   = 2.5;     % LOS 경로점 수락반경 [m]
+G.rd      = R_orbit; % 선회 반경 [m]
+G.pc      = 0.4;     % 벡터필드 모양 계수 (부호는 buoy_dir 로 줌)
+% 항로추종: 출발선 → 게이트 중심 6 개 → 6번 게이트 5 m 뒤
+G.gate_path = enu2ned([enu.start; [enu.gate_x(:) enu.gate_y(:)]; -2.6 6.5]);
+G.gate_xn   = enu.gate_y(:);                           % 게이트선 북 좌표 (통과 판정)
+% 위치유지점은 부표 한가운데가 아니라 옆 3 m (부표가 실물이라 한가운데면 올라탐. 오프라인 첫 주행에서 확인)
+%   채점은 부표 중심 5 m 안 → 판정 반경 R_hold 0.9 m 로 WP2 최대 4.9 m
+%   WP2 는 도착 뒤 서향으로 제자리 회전 → 선체 끝이 반지름 2.74 m 를 휩씀. 3 m 면 0.14 m 까지 붙어서 4 m 로
+G.wp1 = enu2ned([-3.0  10.0]);  G.psi_wp1 = 0;         % WP1 서쪽 3 m, 북향 (도크를 바라봄. 게이트에서 북향으로 와서 회전 없음)
+G.wp2 = enu2ned([-20.0 -10.0]); G.psi_wp2 = psi_W;     % WP2 북쪽 4 m, 서향 (장애물 구간을 바라봄)
+enu.dock_look = [0.0, 17.0];                           % 표식에서 약 12.8 m (모양 판정 12 m 근처)
+G.look = enu2ned(enu.dock_look);
+G.appr  = enu2ned([enu.bay_x(:), 19.0*ones(3,1)]);     % 옆걸음 시작점 (선체 북쪽 끝이 입구에서 2.3 m)
+G.inbay = enu2ned([enu.bay_x(:), 25.5*ones(3,1)]);     % 베이 안 정지점 (입구·뒷벽 모두 약 1.8~2.8 m 여유)
+G.psi_dock = psi_W;                                    % 도킹 중 서향 → 우현이 북(베이 쪽)
+G.buoy = enu2ned(enu.buoy);  G.dir = buoy_dir;
+G.via_dock = enu2ned([-16 19]);                        % 도크에서 빨강으로 갈 때 서쪽 벽 모서리(-13.2, 22.5)를 피하는 경유점
+% 선회를 끝낼 때 다음 목표 쪽으로 빠져나갈 수 있어야 함 (부표를 가로지르지 않게): 빨강->초록->노랑->WP2
+G.orbit_next = [G.buoy(2,:); G.buoy(3,:); G.wp2];
+% 장애물 구간 1단계 경로: 통로 중심(북 통로 -16.8, 남 통로 -37.2)을 지나 열 사이 중앙선에서 꺾음
+G.avoid_path = enu2ned([-20 -10; -30 -15; -39 -16.8; -39 -37.2; -49 -37.2; -49 -16.8; ...
+                        -59 -16.8; -59 -37.2; -67 -37.2; -70 -39; -76 -39]);
+G.fin_yn = enu.fin_x;                                  % 종료선 (동 좌표 = y_n)
+% 판정
+G.R_hold = 0.9;  G.V_hold = V_hold;  G.T_hold = T_hold;
+G.psi_tol = 2*pi/180;  G.U_align = U_align;            % 옆걸음 전 정렬은 2° (B3 문턱 5° 에 여유. 5° 로 두면 오프라인 4.92°)
+G.R_pt = 1.0;  G.R_pt_go = 1.5;                       % 도착 판정 반경 (정밀 / 이동)
+G.bay_fixed = 2;     % 1단계: 지정 베이를 고정값으로 (2 = 가운데). 2단계에서 /tp/placards 로 바꿈
+G.Ts = Ts_ctrl;
+
 fprintf('setup 완료: ROS_DOMAIN_ID=%s, Ts_ctrl=%.2f s\n', getenv('ROS_DOMAIN_ID'), Ts_ctrl);

@@ -1,0 +1,154 @@
+function mdl = build_mission(kind)
+%BUILD_MISSION  전 구간 임무 모델을 만든다
+%   build_mission('offline')  -> tp_mission_offline.slx  (운동모델, 가제보 없음)
+%   build_mission('vrx')      -> tp_mission_vrx.slx      (Navigation + Thrusters, 가제보에 붙음)
+%
+%   흐름 (좌 -> 우)
+%     [Navigation | MotionModel] -> MissionMonitor -> MissionFSM -> Guidance -> Control -> [Thrusters | MotionModel]
+%     mode, k, bay 는 단위지연을 거쳐 Monitor·Guidance 로 돌아옴 (W08 ModeDly, 대수 루프 끊기)
+%   기록: log_tp (열 순서는 scripts/check_mission.m 머리말)
+
+if nargin < 1, kind = 'offline'; end
+vrx = strcmp(kind, 'vrx');
+mdl = ['tp_mission_' kind];
+here = fileparts(mfilename('fullpath'));
+if bdIsLoaded(mdl), close_system(mdl, 0); end
+new_system(mdl);
+if vrx
+    load_system('ros2lib');
+    set_param(mdl, 'SolverType', 'Fixed-step', 'SolverName', 'FixedStepDiscrete', ...
+              'EnablePacing', 'on', 'PacingRate', '1', ...
+              'InitFcn', sprintf('tp_init(''%s'');', mdl), 'StopFcn', sprintf('tp_stop(''%s'');', mdl));
+else
+    set_param(mdl, 'SolverType', 'Fixed-step', 'SolverName', 'ode4');
+end
+set_param(mdl, 'FixedStep', 'Ts_ctrl', 'StopTime', '900');      % 제한시간 15 분
+
+% --- 1. 배 ----------------------------------------------------------------
+if vrx
+    add_navigation(mdl, [40 420 180 540]);
+    add_thrusters(mdl, [1500 60 1640 220]);
+else
+    add_motion_model(mdl, [1500 420 1640 560]);
+end
+
+% --- 2. 판정 플래그 ---------------------------------------------------------
+fn(mdl, 'MissionMonitor', [260 60 420 400], strjoin({
+'function [gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = MissionMonitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, G)'
+'[gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = tp_monitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, G);'
+}, newline), {'G'});
+
+% --- 3. 임무 판단 -----------------------------------------------------------
+add_mission_fsm([mdl '/MissionFSM'], [520 60 700 400]);
+dly(mdl, 'ModeDly', [760 420 790 445]);
+dly(mdl, 'KDly',    [760 470 790 495]);
+dly(mdl, 'BayDly',  [760 520 790 545]);
+
+% --- 4. 유도 ----------------------------------------------------------------
+fn(mdl, 'Guidance', [880 60 1040 400], strjoin({
+'function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y] = Guidance(mode, k, bay, x_n, y_n, psi, G)'
+'[x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y] = tp_guidance(mode, k, bay, x_n, y_n, psi, G);'
+}, newline), {'G'});
+
+% --- 5. 제어 ----------------------------------------------------------------
+add_control(mdl, [1140 60 1300 400]);
+
+% --- 배선 -------------------------------------------------------------------
+nav = {'x_n','y_n','psi','u','v','r'};
+for i = 1:6, fr(mdl, nav{i}, 'Mon'); end
+fr(mdl, 'nav_ok', 'Fsm');
+% Monitor 입력: mode k x_n y_n psi u v psi_ref tgt_x tgt_y
+L(mdl, 'ModeDly/1', 'MissionMonitor/1');  L(mdl, 'KDly/1', 'MissionMonitor/2');
+for i = 1:5, L(mdl, ['Fr_' nav{i} '_Mon/1'], sprintf('MissionMonitor/%d', 2 + i)); end
+L(mdl, 'Guidance/5', 'MissionMonitor/8');
+L(mdl, 'Guidance/7', 'MissionMonitor/9');  L(mdl, 'Guidance/8', 'MissionMonitor/10');
+% FSM 입력: nav_ok gate_cnt at_pt hold_ok align_ok bay_id bay_conf orbit_deg fin_cross
+L(mdl, 'Fr_nav_ok_Fsm/1', 'MissionFSM/1');
+for i = 1:8, L(mdl, sprintf('MissionMonitor/%d', i), sprintf('MissionFSM/%d', 1 + i)); end
+L(mdl, 'MissionFSM/2', 'ModeDly/1');  L(mdl, 'MissionFSM/3', 'KDly/1');  L(mdl, 'MissionFSM/4', 'BayDly/1');
+% Guidance 입력: mode k bay x_n y_n psi
+L(mdl, 'ModeDly/1', 'Guidance/1');  L(mdl, 'KDly/1', 'Guidance/2');  L(mdl, 'BayDly/1', 'Guidance/3');
+for i = 1:3, fr(mdl, nav{i}, 'Gd'); L(mdl, ['Fr_' nav{i} '_Gd/1'], sprintf('Guidance/%d', 3 + i)); end
+for i = 1:6, L(mdl, sprintf('Guidance/%d', i), sprintf('Control/%d', i)); end
+dst = 'Thrusters';  if ~vrx, dst = 'MotionModel'; end
+for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('%s/%d', dst, i)); end
+
+% --- 6. 기록 ----------------------------------------------------------------
+%  1 seg 2 mode 3 k 4 bay 5 fail | 6 x_n 7 y_n 8 psi 9 u 10 v 11 r | 12 x_ref 13 y_ref 14 psi_ref
+%  15 u_cmd 16 v_cmd | 17 FL 18 FR 19 FB | 20 gate_cnt 21 at_pt 22 hold_ok 23 align_ok 24 orbit_deg
+%  25 fin_cross 26 pos_mode 27 nav_ok 28 x_true 29 y_true
+add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '29', 'Position', [1760 40 1770 900]);
+add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailDbl'], 'OutDataTypeStr', 'double', ...
+          'Position', [1680 120 1720 140]);
+for i = 1:4, L(mdl, sprintf('MissionFSM/%d', i), sprintf('LogMux/%d', i)); end
+L(mdl, 'MissionFSM/5', 'FailDbl/1');  L(mdl, 'FailDbl/1', 'LogMux/5');
+for i = 1:6, fr(mdl, nav{i}, 'Log'); L(mdl, ['Fr_' nav{i} '_Log/1'], sprintf('LogMux/%d', 5 + i)); end
+L(mdl, 'Guidance/1', 'LogMux/12');  L(mdl, 'Guidance/2', 'LogMux/13');  L(mdl, 'Guidance/5', 'LogMux/14');
+fr(mdl, 'u_cmd', 'Log');  L(mdl, 'Fr_u_cmd_Log/1', 'LogMux/15');
+fr(mdl, 'v_cmd', 'Log');  L(mdl, 'Fr_v_cmd_Log/1', 'LogMux/16');
+for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('LogMux/%d', 16 + i)); end
+L(mdl, 'MissionMonitor/1', 'LogMux/20');  L(mdl, 'MissionMonitor/2', 'LogMux/21');
+L(mdl, 'MissionMonitor/3', 'LogMux/22');  L(mdl, 'MissionMonitor/4', 'LogMux/23');
+L(mdl, 'MissionMonitor/7', 'LogMux/24');  L(mdl, 'MissionMonitor/8', 'LogMux/25');
+L(mdl, 'Guidance/6', 'LogMux/26');
+fr(mdl, 'nav_ok', 'Log');  L(mdl, 'Fr_nav_ok_Log/1', 'LogMux/27');
+fr(mdl, 'x_true', 'Log');  L(mdl, 'Fr_x_true_Log/1', 'LogMux/28');
+fr(mdl, 'y_true', 'Log');  L(mdl, 'Fr_y_true_Log/1', 'LogMux/29');
+add_block('simulink/Sinks/To Workspace', [mdl '/log_tp'], 'VariableName', 'log_tp', ...
+          'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [1830 450 1910 480]);
+L(mdl, 'LogMux/1', 'log_tp/1');
+
+% 종료 상태(seg 7)에 들어가고 10 s 뒤 멈춤
+add_block('simulink/Sources/Constant', [mdl '/Seven'], 'Value', '7', 'Position', [520 600 560 620]);
+add_block('simulink/Logic and Bit Operations/Relational Operator', [mdl '/IsFin'], 'Operator', '>=', ...
+          'Position', [600 590 630 630]);
+add_block('simulink/Discrete/Discrete-Time Integrator', [mdl '/FinTime'], 'SampleTime', 'Ts_ctrl', ...
+          'Position', [680 590 720 630]);
+add_block('simulink/Logic and Bit Operations/Compare To Constant', [mdl '/After10'], 'relop', '>=', 'const', '10', ...
+          'Position', [760 590 800 630]);
+add_block('simulink/Sinks/Stop Simulation', [mdl '/Stop'], 'Position', [860 595 890 625]);
+add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FinDbl'], 'OutDataTypeStr', 'double', ...
+          'Position', [640 650 670 670]);
+L(mdl, 'MissionFSM/1', 'IsFin/1');  L(mdl, 'Seven/1', 'IsFin/2');
+L(mdl, 'IsFin/1', 'FinDbl/1');  L(mdl, 'FinDbl/1', 'FinTime/1');
+L(mdl, 'FinTime/1', 'After10/1');  L(mdl, 'After10/1', 'Stop/1');
+
+f = fullfile(here, [mdl '.slx']);
+try
+    save_system(mdl, f);
+    fprintf('만듦: %s\n', f);
+catch e
+    fprintf('메모리에만 만듦 (저장 실패: %s)\n', e.message);
+end
+end
+
+function fn(mdl, name, p, code, params)
+add_block('simulink/User-Defined Functions/MATLAB Function', [mdl '/' name], 'Position', p);
+rt = sfroot;
+em = rt.find('-isa', 'Stateflow.EMChart', 'Path', [mdl '/' name]);
+em.Script = code;
+em.ChartUpdate = 'DISCRETE';      % persistent 변수를 쓰므로 이산으로 (오프라인판은 연속 적분기가 섞임)
+em.SampleTime  = 'Ts_ctrl';
+for i = 1:numel(params)
+    d = em.find('-isa', 'Stateflow.Data', 'Name', params{i});
+    d.Scope = 'Parameter';
+    d.Tunable = false;
+end
+end
+
+function dly(mdl, name, p)
+add_block('simulink/Discrete/Unit Delay', [mdl '/' name], 'SampleTime', 'Ts_ctrl', ...
+          'InitialCondition', '0', 'Position', p);
+end
+
+function fr(mdl, tag, suffix)
+persistent y
+if isempty(y), y = 0; end
+y = mod(y + 30, 1200);
+add_block('simulink/Signal Routing/From', [mdl '/Fr_' tag '_' suffix], 'GotoTag', tag, ...
+          'ShowName', 'off', 'Position', [100 700+y 160 715+y]);
+end
+
+function L(mdl, a, b)
+add_line(mdl, a, b, 'autorouting', 'on');
+end

@@ -19,6 +19,20 @@ d_gps = 0.85;         % [m]   GPS 안테나가 선체 중심 뒤로 떨어진 �
 %% 시간
 Ts_ctrl = 0.05;            % 차트·제어 주기 [s] (W08 관례)
 
+%% 제어 (W06_setup.m 의 8단 NED 전략 값 그대로)
+Kp_ned    = 0.4;            % 위치 오차 -> NED 속도 지령 [1/s]
+V_ned_max = 0.6;            % 위치 mode 속도 지령 크기 한계 [m/s] (횡으로 낼 수 있는 한계 v_max)
+Kp_vn = 300;  Ki_vn = 100;  % NED 속도 PI (북·동 같은 게인)
+Kb    = Ki_vn / Kp_vn;      % 안티와인드업 역계산 이득 [1/s] (Astrom 권고 Ti 와 같게)
+Kp_psi = 400; Kd_psi = 200; % 선수각 P-D: N = Kp*ssa(psi_ref - psi) - Kd*r
+
+%% 추진기 (W06_setup.m)
+half_beam = 1.027135;       % 선미 좌·우 추진기 반폭 [m]
+l_bow     = 0.75;           % 선수추진기 위치 (중심에서 앞) [m]
+F_max     = 500;            % 선미 추진기 한계 [N]
+F_bow_max = 250;            % 선수추진기 한계 [N]
+alloc_prm = [half_beam; l_bow; F_max; F_bow_max];
+
 %% 임무 지점 (ENU, 요구조건 3장)
 enu.start  = [  0.0, -32.0];
 enu.wp1    = [  0.0,  10.0];

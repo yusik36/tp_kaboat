@@ -47,5 +47,9 @@ echo "가제보 준비됨 ($((i*2)) s)"
 # 배를 풂. 풀지 않으면 추력을 줘도 움직이지 않음
 gz topic -t /vrx/release -m gz.msgs.Empty -p ""
 echo "배를 풀었음. 띄운 뒤 오래 기다리면 배가 파랑에 밀리므로 바로 Simulink 를 Run 할 것"
+
+# 계측: 접촉 집계 (logs/contacts.csv, /tp/contacts). 제어와 무관한 기록 전용 노드
+python3 "$HERE/ros2/tp_contacts.py" --out "$HERE/logs" > "$HERE/logs/contacts.log" 2>&1 &
+echo "접촉 집계 시작 (logs/contacts.csv)"
 echo "끝낼 때는 Ctrl+C"
 wait

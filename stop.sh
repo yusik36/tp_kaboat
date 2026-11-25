@@ -9,6 +9,7 @@ done
 if [ -n "$CAP" ]; then
   bash "$CAP/1_2026-2학기_강의자료/60-텀프로젝트/TP_vrx_lite/stop_vrx.sh"
 fi
+pkill -f "tp_contacts.py" 2>/dev/null
 pkill -f "gz sim" 2>/dev/null
 pkill -f "parameter_bridge" 2>/dev/null
 sleep 1

@@ -18,7 +18,8 @@ if vrx
     load_system('ros2lib');
     set_param(mdl, 'SolverType', 'Fixed-step', 'SolverName', 'FixedStepDiscrete', ...
               'EnablePacing', 'on', 'PacingRate', '1', ...
-              'InitFcn', sprintf('tp_init(''%s'');', mdl), 'StopFcn', sprintf('tp_stop(''%s'');', mdl));
+              'InitFcn', sprintf('tp_init(''%s''); tp_gcs(''init'', ''%s'');', mdl, mdl), ...
+              'StopFcn', sprintf('tp_stop(''%s'');', mdl));
 else
     set_param(mdl, 'SolverType', 'Fixed-step', 'SolverName', 'ode4');
 end
@@ -73,11 +74,22 @@ for i = 1:6, L(mdl, sprintf('Guidance/%d', i), sprintf('Control/%d', i)); end
 dst = 'Thrusters';  if ~vrx, dst = 'MotionModel'; end
 for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('%s/%d', dst, i)); end
 
+% --- GCS (모니터링 전용) 와 태그 ---------------------------------------------
+gt(mdl, 'seg', 'MissionFSM/1');  gt(mdl, 'mode', 'MissionFSM/2');  gt(mdl, 'k', 'MissionFSM/3');
+gt(mdl, 'bay', 'MissionFSM/4');
+add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailTag'], 'OutDataTypeStr', 'double', ...
+          'Position', [760 300 790 320]);
+L(mdl, 'MissionFSM/5', 'FailTag/1');  gt(mdl, 'fail', 'FailTag/1');
+gt(mdl, 'x_ref', 'Guidance/1');  gt(mdl, 'y_ref', 'Guidance/2');  gt(mdl, 'psi_ref', 'Guidance/5');
+gt(mdl, 'pos_mode', 'Guidance/6');
+gt(mdl, 'FL', 'Control/1');  gt(mdl, 'FR', 'Control/2');  gt(mdl, 'FB', 'Control/3');
+add_gcs(mdl, [1500 700 1640 820], vrx);
+
 % --- 6. 기록 ----------------------------------------------------------------
 %  1 seg 2 mode 3 k 4 bay 5 fail | 6 x_n 7 y_n 8 psi 9 u 10 v 11 r | 12 x_ref 13 y_ref 14 psi_ref
 %  15 u_cmd 16 v_cmd | 17 FL 18 FR 19 FB | 20 gate_cnt 21 at_pt 22 hold_ok 23 align_ok 24 orbit_deg
-%  25 fin_cross 26 pos_mode 27 nav_ok 28 x_true 29 y_true
-add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '29', 'Position', [1760 40 1770 900]);
+%  25 fin_cross 26 pos_mode 27 nav_ok 28 x_true 29 y_true 30 contacts
+add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '30', 'Position', [1760 40 1770 900]);
 add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailDbl'], 'OutDataTypeStr', 'double', ...
           'Position', [1680 120 1720 140]);
 for i = 1:4, L(mdl, sprintf('MissionFSM/%d', i), sprintf('LogMux/%d', i)); end
@@ -94,6 +106,7 @@ L(mdl, 'Guidance/6', 'LogMux/26');
 fr(mdl, 'nav_ok', 'Log');  L(mdl, 'Fr_nav_ok_Log/1', 'LogMux/27');
 fr(mdl, 'x_true', 'Log');  L(mdl, 'Fr_x_true_Log/1', 'LogMux/28');
 fr(mdl, 'y_true', 'Log');  L(mdl, 'Fr_y_true_Log/1', 'LogMux/29');
+fr(mdl, 'contacts', 'Log');  L(mdl, 'Fr_contacts_Log/1', 'LogMux/30');
 add_block('simulink/Sinks/To Workspace', [mdl '/log_tp'], 'VariableName', 'log_tp', ...
           'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [1830 450 1910 480]);
 L(mdl, 'LogMux/1', 'log_tp/1');
@@ -134,6 +147,15 @@ for i = 1:numel(params)
     d.Scope = 'Parameter';
     d.Tunable = false;
 end
+end
+
+function gt(mdl, tag, src)
+persistent y
+if isempty(y), y = 0; end
+y = mod(y + 30, 900);
+add_block('simulink/Signal Routing/Goto', [mdl '/Go_' tag], 'GotoTag', tag, 'TagVisibility', 'global', ...
+          'ShowName', 'off', 'Position', [1900 600+y 1960 615+y]);
+L(mdl, src, ['Go_' tag '/1']);
 end
 
 function dly(mdl, name, p)

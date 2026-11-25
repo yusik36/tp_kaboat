@@ -31,6 +31,12 @@ R.fail = fail(end);
 R.seg_order_ok = all(diff(seg) >= 0) && seg(end) == 7;
 fprintf('  seg 순서 0->7: %s,  fail = %d,  종료 시각 %.1f s (7분 30초 = 450 s)\n', ...
         tf(R.seg_order_ok), R.fail, R.t_finish);
+if size(D, 2) >= 30
+    R.contacts = max(D(:, 30));
+    fprintf('  접촉 회차 (가제보 /vrx/contacts): %d\n', R.contacts);
+    ci = find(diff([0; D(:, 30)]) > 0);
+    for i = ci.', fprintf('     %d 회째: t = %.1f s, seg %d mode %d, 동 %.1f 북 %.1f\n', D(i,30), t(i), seg(i), mode(i), yn(i), xn(i)); end
+end
 
 % mode 순서
 mc = mode([true; diff(mode) ~= 0]).';

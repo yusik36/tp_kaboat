@@ -14,3 +14,5 @@ logs/*
 __pycache__/
 # ROS Toolbox 가 Subscribe 블록 실행 때 만드는 변환 함수
 +bus_conv_fcns/
+# 오프라인 검증 그림 (tools/test_gate_corridor.py --png 가 다시 만듦)
+data/gate_frames/*_dbg.png

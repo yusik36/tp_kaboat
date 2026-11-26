@@ -1,4 +1,4 @@
-function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y] = tp_guidance(mode, k, bay, x_n, y_n, psi, G)
+function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y] = tp_guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, G)
 %TP_GUIDANCE  mode 별 지령 생성 (Guidance 블록이 부름). 좌표는 전부 NED
 %
 %   출력은 Control 입력과 같음: 위치 지령, 속도 지령, 선수각 지령, pos_mode
@@ -11,6 +11,7 @@ function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y] = tp_guid
 %   새로 넣은 것
 %     goto           정지점 앞에서 감속하는 이동 (1b 시험: 0.8 m/s 에서 위치 mode 로 바꾸면 1.6 m 지나침)
 %     옆걸음 램프     기준점을 V_crab 로 미끄러뜨림 (1b 시험: 계단 v 지령이면 D6 RMS 0.170 > 0.15)
+%     게이트 인지     gate_ok·gate_chi (GateIn <- /tp/gate). GateRun 에서 인지 통로를 따라가고 끊기면 LOS
 %#codegen
 
 persistent mode_prev idx crab_x crab_y hold_x hold_y entry_x entry_y via_left
@@ -30,7 +31,10 @@ tgt_x = x_n;  tgt_y = y_n;
 switch round(mode)
     case 1   % GateRun: 게이트 중심 경로를 LOS 로
         if entered, idx = 1; end
-        [chi, idx] = los(x_n, y_n, G.gate_path, idx, G.Delta, G.R_los);
+        [chi, idx] = los(x_n, y_n, G.gate_path, idx, G.Delta, G.R_los);   % 경로점 장부는 늘 갱신해 둠
+        if G.use_gate_percep > 0.5 && gate_ok > 0.5
+            chi = gate_chi;     % 인지 통로의 목표점 방향 (GateIn). 끊기면 아래 LOS 로 내려감 (피지카 Stage-6 의 맨 아래 안전망)
+        end
         [xd_ff, yd_ff] = vel(G.U_gate, chi);  psi_ref = chi;  pos_mode = 0;
         tgt_x = G.gate_path(end, 1);  tgt_y = G.gate_path(end, 2);
     case 2   % HoldWP1

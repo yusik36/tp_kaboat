@@ -97,6 +97,8 @@ G.slow    = 0.25;    % 이동 속력 = min(U_tr, slow*남은거리) — 정지�
 G.R_goto  = 3.0;     % 이보다 가까우면 위치 mode 로 바꿈 [m]
 G.Delta   = 4.0;     % LOS 전방거리 [m] (게이트 간격 5.5 m 에 맞춰 W08 의 10 보다 짧게)
 G.R_los   = 2.5;     % LOS 경로점 수락반경 [m]
+G.use_gate_percep = 1;   % 1 = 게이트 구간에서 /tp/gate (카메라·라이다 통로) 를 따라감, 0 = 알려진 좌표 LOS 만
+G.T_gate_hold = 0.5;     % /tp/gate 가 끊겨도 마지막 침로를 유지하는 시간 [s] (피지카 judgment plan_hold_s)
 G.rd      = R_orbit; % 선회 반경 [m]
 G.pc      = 0.4;     % 벡터필드 모양 계수 (부호는 buoy_dir 로 줌)
 % 항로추종: 출발선 → 게이트 중심 6 개 → 6번 게이트 5 m 뒤

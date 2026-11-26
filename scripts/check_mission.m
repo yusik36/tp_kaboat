@@ -38,6 +38,17 @@ if size(D, 2) >= 30
     for i = ci.', fprintf('     %d 회째: t = %.1f s, seg %d mode %d, 동 %.1f 북 %.1f\n', D(i,30), t(i), seg(i), mode(i), yn(i), xn(i)); end
 end
 
+% 게이트 인지 (31 gate_ok 32 gate_npass 33 gate_state). GateRun(seg 1) 동안만
+if size(D, 2) >= 33
+    g1 = seg == 1;
+    R.gate_ok_frac = mean(D(g1, 31));
+    R.gate_npass = max(D(g1, 32));     % 노드는 GateRun 뒤에도 진입·종료 게이트를 계속 세므로 GateRun 구간만
+    st = D(g1, 33);
+    fprintf('  게이트 인지: GateRun 중 인지 침로 사용 %.0f %%, 인지 통과 수 %d (게이트선 기준 %d), 상태 OK %.0f %% ONE_SIDE %.0f %% BLOCKED %.0f %% LOST %.0f %%\n', ...
+            100*R.gate_ok_frac, R.gate_npass, max(D(:, 20)), 100*mean(st == 1), 100*mean(st == 2), ...
+            100*mean(st == 3), 100*mean(st == 0));
+end
+
 % mode 순서
 mc = mode([true; diff(mode) ~= 0]).';
 fprintf('  mode 순서: %s\n', mat2str(mc));

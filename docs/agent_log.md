@@ -43,3 +43,8 @@
   - 출발점에서 1 번 빨강이 카메라 43 도(화각 밖)라 끝내 색이 안 붙어 1 번 게이트를 못 셈(5/6) → 색 붙은 부표의 규정된 쪽 9 ± 0.9 m 에 있는 색 모르는 라이다 부표를 짝으로 추론
   - GPS 가 base_link 보다 선미 쪽 0.95 m (goto 북 −32.0 에서 GPS −32.95) → TF 에서 안테나 위치를 읽어 보정. 안 하면 선회 때 부표 기억이 레버암만큼 번짐
 - 검증 (순간이동 39 걸음): valid 0.97, 목표점-정답 중심선 최대 0.64 m, 통과 6/6. 오프라인 9/9 유지. 순간이동이라 흔들림·지연이 없는 쉬운 시험이며 실주행은 Simulink 연결 뒤
+
+## 2026-11-26 2b-2 Simulink 연결: GateIn 과 가제보 전 구간 주행
+- AI 가 낸 것: `simulink/add_gate_input.m`(GateIn: /tp/gate 구독, 새 메시지이고 valid 일 때만 받고 끊기면 0.5 s 유지 후 gate_ok=0), `tp_guidance` case 1 에 gate_ok·gate_chi(끊기면 알려진 좌표 LOS), `setup.m` 의 `G.use_gate_percep`·`G.T_gate_hold`, 로그 31~33 열, `run_all.sh`·`stop.sh` 에 노드 추가
+- 검증: 오프라인 553.6 s fail 0 (이전과 같음, gate_ok=0). 가제보 1 회 seg 0→7 완주, fail 0, 접촉 0, 578.7 s. GateRun 43.2 s (LOS 때 45.4 s), 인지 침로 사용 100 %, 상태 OK 99 %, 인지 통과 6
+- 남은 문제: GateRun 선체-부표 최소 이격 0.86 m (LOS 때 1.82 m). 3 번 게이트를 비스듬히 지날 때 중심에서 좌현으로 1.7 m 치우침(band 반폭 2.05 m 안이지만 빠듯함). 기록 logs/vrx_gate_percep_run1.mat

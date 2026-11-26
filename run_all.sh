@@ -51,5 +51,9 @@ echo "배를 풀었음. 띄운 뒤 오래 기다리면 배가 파랑에 밀리�
 # 계측: 접촉 집계 (logs/contacts.csv, /tp/contacts). 제어와 무관한 기록 전용 노드
 python3 "$HERE/ros2/tp_contacts.py" --out "$HERE/logs" > "$HERE/logs/contacts.log" 2>&1 &
 echo "접촉 집계 시작 (logs/contacts.csv)"
+
+# 인지: 게이트 통로 (/tp/gate, logs/gate_node.csv). 방위·거리만 냄. 침로 지령은 Simulink (C2)
+python3 "$HERE/ros2/tp_gate_node.py" --log "$HERE/logs" > "$HERE/logs/gate_node.log" 2>&1 &
+echo "게이트 인지 시작 (/tp/gate)"
 echo "끝낼 때는 Ctrl+C"
 wait

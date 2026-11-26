@@ -243,6 +243,31 @@ def pair_gates(cands, p=P, heading_hint=None):
     gates = best[0]
     used_r = {id(g['red']) for g in gates}
     used_g = {id(g['green']) for g in gates}
+    # 짝 추론: 색이 붙은 부표의 규정된 쪽(초록이면 우현, 빨강이면 좌현)으로 GATE_W ± pair_tol 떨어진 곳에
+    #   색 모르는 라이다 부표가 있으면 그것을 짝으로 봄. 출발점(1 번 6 m 앞)에서 1 번 빨강은 카메라 43 도라
+    #   화각(반각 40 도) 밖이어서 끝내 색이 안 붙음 (11-26 순간이동 시험). 라이다 위치는 실측이므로 가상 게이트가 아님
+    unk = [c for c in cands if c['color'] == 'unknown' and not c['big']]
+    for c in reds + grns:
+        if id(c) in used_r or id(c) in used_g:
+            continue
+        want = port if c['color'] == 'red' else -port      # 짝이 있어야 할 쪽
+        best_u, best_e = None, p['pair_tol']
+        for u in unk:
+            if u.get('_used'):
+                continue
+            v = np.array([u['x'] - c['x'], u['y'] - c['y']])
+            dd = float(np.linalg.norm(v))
+            if abs(dd - GATE_W) < best_e and float(np.dot(v, want)) > 0.7 * dd:
+                best_u, best_e = u, abs(dd - GATE_W)
+        if best_u is None:
+            continue
+        gt = _gate_from(c, best_u) if c['color'] == 'red' else _gate_from(best_u, c)
+        if gates and float(np.dot(gt['d'], gates[0]['d'])) < cos_par:
+            continue
+        gt['inferred'] = True
+        best_u['_used'] = True
+        gates.append(gt)
+        (used_r if c['color'] == 'red' else used_g).add(id(c))
     for c in reds:
         if id(c) not in used_r:
             v = dict(x=c['x'] + GATE_W * port[0], y=c['y'] + GATE_W * port[1])

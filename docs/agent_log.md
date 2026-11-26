@@ -48,3 +48,9 @@
 - AI 가 낸 것: `simulink/add_gate_input.m`(GateIn: /tp/gate 구독, 새 메시지이고 valid 일 때만 받고 끊기면 0.5 s 유지 후 gate_ok=0), `tp_guidance` case 1 에 gate_ok·gate_chi(끊기면 알려진 좌표 LOS), `setup.m` 의 `G.use_gate_percep`·`G.T_gate_hold`, 로그 31~33 열, `run_all.sh`·`stop.sh` 에 노드 추가
 - 검증: 오프라인 553.6 s fail 0 (이전과 같음, gate_ok=0). 가제보 1 회 seg 0→7 완주, fail 0, 접촉 0, 578.7 s. GateRun 43.2 s (LOS 때 45.4 s), 인지 침로 사용 100 %, 상태 OK 99 %, 인지 통과 6
 - 남은 문제: GateRun 선체-부표 최소 이격 0.86 m (LOS 때 1.82 m). 3 번 게이트를 비스듬히 지날 때 중심에서 좌현으로 1.7 m 치우침(band 반폭 2.05 m 안이지만 빠듯함). 기록 logs/vrx_gate_percep_run1.mat
+
+## 2026-11-26 2b-3 게이트 여유 회복
+- 1 회차 선체-부표 0.86 m 의 원인 둘: 접촉 여유 0.4 m 가 작았고, 앞보기 10 m 가 게이트 간격 5.5 m 의 두 배라 S 굽이에서 안쪽을 자름(3 번 −1.48, 5 번 +1.37 m)
+- 고친 것: MARGIN 0.4→0.8 (목표 직선 여유에도 더함), L_max 10→6 m. `scripts/run_gate_only.m`(GateRun 만 75 s 돌리고 채점) 추가
+- 결과(가제보 GateRun): MARGIN 만 바꾼 2 회차 1.00 m, 앞보기까지 바꾼 3 회차 1.52 m (LOS 1.82 m), 게이트별 횡오차 최대 0.96 m, 45.0 s, 인지 사용 100 %, 접촉 0
+- 인지 통과 수가 5 로 찍힌 것은 놓친 게 아님: 노드는 6 개를 각 게이트선 0.05~0.15 m 뒤에서 셌으나 GateRun 이 알려진 게이트선(북 1.5)으로 먼저 끝남 → 채점은 GateRun 끝 2 s 뒤까지 봄

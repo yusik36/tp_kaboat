@@ -31,7 +31,7 @@ except ImportError:  # 라이다 쪽 함수만 쓸 때는 없어도 됨
 BUOY_R = 0.75          # 게이트 부표 반지름 [m]
 GATE_W = 9.0           # 게이트 부표 중심 간격 [m] (가운데 넷 9.0, 요구조건 7-6)
 HALF_BEAM = 1.2        # WAM-V 반폭 [m]
-MARGIN = 0.4           # 접촉 여유 [m]
+MARGIN = 0.8           # 접촉 여유 [m]. 0.4 로 둔 11-26 가제보 1 회차에 3 번 게이트에서 선체-부표 0.86 m (LOS 때 1.82)
 
 P = dict(
     z_min=0.50,        # 선체 기준 이 높이 위 점만 씀. 물결 반사(고리)는 0.47 아래 (11-26 프레임 9 장)
@@ -45,7 +45,8 @@ P = dict(
     pair_par=35.0,     # 게이트끼리 방향 차이 상한 [deg]. 대각선 쌍은 49 도 어긋남
     pair_face=70.0,    # 게이트 방향과 선수 차이 상한 [deg]. S 자 최대 25~30 도
     color_min_frac=0.15,          # 부표 자리 창에서 그 색 픽셀이 이 비율 이상이면 그 색
-    L_max=10.0, L_min=3.0,        # 목표점 앞보기 거리 [m]
+    L_max=6.0, L_min=3.0,         # 목표점 앞보기 거리 [m]. 10 m 이면 게이트 간격 5.5 m 의 두 배라 S 굽이에서
+                                  # 안쪽을 잘라 3·5 번에서 중심에서 1.4 m 치우침 (11-26 가제보 2 회차)
     approach=8.0,                 # 첫 게이트 앞으로 늘이는 진입선 길이 [m]
 )
 
@@ -366,7 +367,7 @@ def pick_target(gates, p=P, boat=(0.0, 0.0), cands=()):
 
     L = p['L_max']
     tgt = walk(L)
-    clear = BUOY_R + HALF_BEAM
+    clear = BUOY_R + HALF_BEAM + MARGIN      # band 와 같은 여유를 목표 직선에도
     ok = lambda t: all(_crosses_ok(b, t, g) for g in gates) and _chord_clear(b, t, cands, clear)
     while L > p['L_min'] and not ok(tgt):
         L -= 0.5

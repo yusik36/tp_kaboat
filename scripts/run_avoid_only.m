@@ -1,5 +1,7 @@
-function R = run_avoid_only(T)
+function R = run_avoid_only(T, coarse_enu)
 %RUN_AVOID_ONLY  가제보에서 HoldWP2 -> Avoid -> Finish 만 돌림 (전 구간 10 분 대신 약 3~4 분). 회피 튜닝용
+%   coarse_enu (선택): 회피기 경유점 [동 북; ...] 을 이번 시행에만 바꿈 (경유점 줄이기 시험). 끝나면 setup 값으로 되돌림
+%     예) 진입·종료 게이트만: run_avoid_only(300, [-20 -14; -30 -15; -70 -39; -76 -39])
 %   준비: bash run_all.sh 로 띄우고, WSL 에서 goto.sh -- -20 -10 180 (WP2 유지점, 부표 북쪽 4 m) 로 옮긴 뒤 바로
 %         (goto.sh wp2 는 배를 WP2 부표 위에 놓아 접촉이 세어짐. 11-26 첫 시험에서 접촉 3 회가 이것)
 %         MATLAB:  setup; R = run_avoid_only;
@@ -8,6 +10,14 @@ if nargin < 1, T = 300; end
 mdl = 'tp_mission_vrx';
 assignin('base', 'Start_seg', 5);
 c = onCleanup(@() assignin('base', 'Start_seg', 0));
+if nargin >= 2 && ~isempty(coarse_enu)
+    G = evalin('base', 'G');
+    G0 = G;
+    G.avoid_coarse = [coarse_enu(:,2), coarse_enu(:,1)];     % ENU (동, 북) -> NED (북, 동)
+    assignin('base', 'G', G);
+    c2 = onCleanup(@() assignin('base', 'G', G0));
+    fprintf('이번 시행 경유점 %d 개 (ENU): %s\n', size(coarse_enu, 1), mat2str(coarse_enu));
+end
 if ~bdIsLoaded(mdl), open_system(mdl); end
 set_param(mdl, 'SimulationCommand', 'start');
 t0 = tic;

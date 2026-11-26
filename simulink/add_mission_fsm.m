@@ -42,7 +42,7 @@ for i = 1:numel(outs)
     d.DataType = types{i};
     d.Props.InitialValue = '0';
 end
-pars = {'To_Gate','To_Hold','To_Dock','To_SGo','To_SOrb','To_Avoid','N_conf'};
+pars = {'To_Gate','To_Hold','To_Dock','To_SGo','To_SOrb','To_Avoid','N_conf','Start_seg'};
 for i = 1:numel(pars)
     d = Stateflow.Data(ch);  d.Name = pars{i};  d.Scope = 'Parameter';
 end
@@ -78,7 +78,9 @@ tr(Dock, [], DSel, '', 1);
 tr(Search, [], SGo, '', 1);
 
 %% 바깥 전이 (1 = 성공, 2 = 타임아웃)
-tr(ch, Init,    GateRun, '[nav_ok > 0.5]', 1);
+% 구간 단독 시험용 (setup.m 의 Start_seg). 채점 주행은 Start_seg = 0 이라 늘 GateRun 부터
+tr(ch, Init,    Hold2,   '[nav_ok > 0.5 && Start_seg == 5]', 1);
+tr(ch, Init,    GateRun, '[nav_ok > 0.5]', 2);
 tr(ch, GateRun, Hold1,   '[gate_cnt >= 6]', 1);
 tr(ch, GateRun, Hold1,   '[after(To_Gate, sec)]{fail = bitor(fail, uint16(1));}', 2);
 tr(ch, Hold1,   Dock,    '[hold_ok > 0.5]', 1);

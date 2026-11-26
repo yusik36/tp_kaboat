@@ -77,6 +77,10 @@ To_Avoid = 180;    % Avoid
 
 %  fail 비트: GateRun 1, HoldWP1 2, Dock 4, Search 8, HoldWP2 16, Avoid 32
 
+%  구간 단독 시험: 0 = 채점 주행(GateRun 부터), 5 = HoldWP2 부터 (배를 goto wp2 로 옮긴 뒤, scripts/run_avoid_only.m)
+%  채점 전에는 반드시 0. setup 을 다시 부르면 0 으로 돌아옴
+if ~exist('Start_seg_keep', 'var') || ~Start_seg_keep, Start_seg = 0; end
+
 %% 오프라인 운동모델 (TP_manual_setup.m 5절, W06 과 같은 값)
 m_usv = 226.5;   Izz = 653;
 Xu = 100;  Xuu = 150;  Yv = 100;  Yvv = 100;  Nr = 800;  Nrr = 800;
@@ -121,6 +125,14 @@ G.orbit_next = [G.buoy(2,:); G.buoy(3,:); G.wp2];
 % 장애물 구간 1단계 경로: 통로 중심(북 통로 -16.8, 남 통로 -37.2)을 지나 열 사이 중앙선에서 꺾음
 G.avoid_path = enu2ned([-20 -10; -30 -15; -39 -16.8; -39 -37.2; -49 -37.2; -49 -16.8; ...
                         -59 -16.8; -59 -37.2; -67 -37.2; -70 -39; -76 -39]);
+% 2b: W09 회피기가 붙었을 때 쓰는 굵은 경유점. 차단벽 끝 통로마다 하나 (벽 동 -34·-54 는 북 통로, -44·-64 는 남 통로)
+%   사이의 돔·벽 끝은 VFH 가 피함. 회피기가 안 붙었으면(오프라인판) 위의 avoid_path 를 그대로 씀
+G.avoid_coarse = enu2ned([-20 -14; -30 -15; -34 -16.8; -44 -37.2; -54 -16.8; -64 -37.2; -70 -39; -76 -39]);
+G.fence_n = [-46 -8];          % 가상경계선 북 좌표 (넘으면 실격). 동 -70~-30 구간에서만
+G.fence_e = [-70 -30];
+G.fence_guard = 2.0;           % 경계선까지 이보다 가까우면 바깥쪽 침로 성분을 막음 [m]
+G.chi_rate = 25*pi/180;        % 침로 기준값 변화율 상한 [rad/s] (인지·회피↔LOS 전환 때 계단 방지)
+G.T_oa = 0.5;                  % /vfh/command 를 이 시간 넘게 못 받으면 LOS 로 (W09 oa_timeout)
 G.fin_yn = enu.fin_x;                                  % 종료선 (동 좌표 = y_n)
 % 판정
 G.R_hold = 0.9;  G.V_hold = V_hold;  G.T_hold = T_hold;

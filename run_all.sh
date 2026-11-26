@@ -55,5 +55,16 @@ echo "접촉 집계 시작 (logs/contacts.csv)"
 # 인지: 게이트 통로 (/tp/gate, logs/gate_node.csv). 방위·거리만 냄. 침로 지령은 Simulink (C2)
 python3 "$HERE/ros2/tp_gate_node.py" --log "$HERE/logs" > "$HERE/logs/gate_node.log" 2>&1 &
 echo "게이트 인지 시작 (/tp/gate)"
+
+# 장애물회피: 강의 W09 회피기를 그대로 씀 (실행 파일, 소스 없음).
+#   배의 .../scan 은 라이다 높이 수평 한 줄이라 낮은 차단벽(1.2 m)·돔(1.35 m) 위로 지나감 (11-26 실측 440 칸 중 16 칸)
+#   -> 점군에서 높이 0.65~3 m 띠로 만든 /tp/scan 을 회피기에 먹임 (0.65 m 는 WP2 판정 링(표시용) 을 빼려고)
+#   keep-out 반경은 W09 run_ca_nodes.sh 와 같은 2.0 m (CA_MARGIN 으로 바꿈)
+W09="$CAP/1_2026-2학기_강의자료/10-주차별-강의자료/W09_vrx_lite/bin"
+python3 "$HERE/ros2/tp_scan_from_points.py" --z-min 0.65 > "$HERE/logs/scan_from_points.log" 2>&1 &
+"$W09/ca_bridge" > "$HERE/logs/ca_bridge.log" 2>&1 &
+"$W09/vfh_avoider" --ros-args -r /wamv/sensors/lidars/lidar_wamv_sensor/scan:=/tp/scan \
+    -p robot.safety_margin_m:="${CA_MARGIN:-2.00}" > "$HERE/logs/vfh_avoider.log" 2>&1 &
+echo "장애물회피 시작 (W09 vfh_avoider <- /tp/scan, keep-out ${CA_MARGIN:-2.00} m)"
 echo "끝낼 때는 Ctrl+C"
 wait

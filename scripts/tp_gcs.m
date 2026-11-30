@@ -10,6 +10,7 @@ function out = tp_gcs(v, t)
 %     1 x_n  2 y_n  3 psi  4 u  5 v  6 r  7 FL  8 FR  9 FB
 %     10 x_ref  11 y_ref  12 psi_ref  13 u_cmd  14 v_cmd
 %     15 seg  16 mode  17 k  18 bay  19 fail  20 nav_ok  21 contacts  22 pos_mode
+%     23 sb_col (본 색 1 빨강 2 초록 3 노랑)  24 orb_dir (+1 시계)  25 orbit_deg  26 dk_conf (지정 표식 표 수)
 %
 %   채점 대응
 %     D1 위성지도 위 실시간 항적  D2 선체 모양이 실제 선수각으로 돎  D3 지금 구간·동작 이름 (Stateflow 와 같은 이름)
@@ -82,7 +83,7 @@ G.every = base_or('gcs_every', 0.5);             % 다시 그리는 간격 [s] (
 G.win   = base_or('gcs_window', 120);
 G.scale = 3.0;
 [G.dLat, G.dLon] = deg_per_m(G.lat0);
-G.D = zeros(20000, 23);   G.n = 0;
+G.D = zeros(20000, 27);   G.n = 0;
 G.tPrev = 0;  G.tDraw = -inf;  G.tRec = -inf;  G.tStart = NaN;  G.tEnd = NaN;
 G.hold = [0 0];  G.done = [NaN NaN];  G.dist = [NaN NaN];
 G.wp = [10 0; -14 -20];                          % 위치유지 부표 (북, 동)
@@ -90,6 +91,12 @@ G.segName  = {'Init','GateRun','HoldWP1','Dock','Search','HoldWP2','Avoid','Fini
 G.modeName = {'Init','GateFollow','Hold','DockSelect','DockApproach','DockAlign','DockCrab', ...
               'DockHold','DockExit','SearchGo','SearchOrbit','Hold','Avoid','Finish'};
 G.color = {'빨강','초록','노랑'};
+Gb = base_or('G', struct());          % setup.m 의 지정 도킹 표식 (dock_target)
+G.dockTarget = '?';
+if isfield(Gb, 'dock_color') && isfield(Gb, 'dock_shape')
+    cn = {'빨강','초록','파랑','노랑','주황'};  sn = {'삼각형','원','네모'};
+    G.dockTarget = [cn{min(max(Gb.dock_color, 1), 5)} ' ' sn{min(max(Gb.dock_shape, 1), 3)}];
+end
 
 delete(findall(0, 'Type', 'figure', 'Tag', 'tp_gcs'));
 scr = get(0, 'ScreenSize');
@@ -206,6 +213,15 @@ seg = round(v(15));  md = round(v(16));
 nm = G.modeName{min(max(md, 0), 13) + 1};
 if md == 9 || md == 10, nm = sprintf('%s (%s)', nm, G.color{min(max(round(v(17)), 1), 3)}); end
 if md >= 3 && md <= 8 && v(18) > 0.5, nm = sprintf('%s (베이 %d)', nm, round(v(18))); end
+% 11-30: 탐색은 카메라가 본 색·선회 방향·돈 각, 도킹은 지정 표식과 표 수
+ex = '';
+if md == 9 || md == 10
+    cs = '아직 못 봄';  if v(23) > 0.5, cs = G.color{min(max(round(v(23)), 1), 3)}; end
+    ds = '우현 선회(시계)';  if v(24) < 0, ds = '좌현 선회(반시계)'; end
+    ex = sprintf('탐색: 카메라가 본 색 %s → %s,  돈 각 %.0f° / 360°', cs, ds, max(v(25), 0));
+elseif md >= 2 && md <= 8
+    ex = sprintf('도킹: 지정 표식 %s,  표 %d (10 이상이면 베이 결정)', G.dockTarget, round(v(26)));
+end
 set(G.txtMode, 'String', sprintf('구간 %d  %s  ·  %s', seg, G.segName{min(max(seg, 0), 7) + 1}, nm));
 fb = bitand(uint16(v(19)), uint16([1 2 4 8 16 32]));
 fn = {'GateRun','HoldWP1','Dock','Search','HoldWP2','Avoid'};
@@ -219,13 +235,15 @@ for k = 1:2
     end
 end
 [lat, lon] = ll(G, v(1), v(2));
-set(G.txt, 'String', { ...
+ln = { ...
     sprintf('경과 %.1f s  (출발선부터, 제한 900 s · B4 450 s)      접촉 %d 회      타임아웃 구간: %s', el, round(v(21)), fl), ...
     sprintf('위도 %.7f°  경도 %.7f°   북 %+7.2f  동 %+7.2f m', lat, lon, v(1), v(2)), ...
     sprintf('선수각 %+6.1f° (지령 %+6.1f°)   u %+5.2f (지령 %+5.2f)   v %+5.2f (지령 %+5.2f) m/s', ...
             v(3)*180/pi, v(12)*180/pi, v(4), v(13), v(5), v(14)), ...
     sprintf('추력  좌 %+5.0f  우 %+5.0f  선수 %+5.0f N', v(7), v(8), v(9)), ...
-    [hs{1} '      ' hs{2}]});
+    [hs{1} '      ' hs{2}]};
+if ~isempty(ex), ln = [{ex}, ln]; end
+set(G.txt, 'String', ln);
 end
 
 function y = cut(y)

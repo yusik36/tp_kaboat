@@ -92,6 +92,7 @@ for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('%s/%d', dst, i)); end
 % --- GCS (모니터링 전용) 와 태그 ---------------------------------------------
 gt(mdl, 'seg', 'MissionFSM/1');  gt(mdl, 'mode', 'MissionFSM/2');  gt(mdl, 'k', 'MissionFSM/3');
 gt(mdl, 'bay', 'MissionFSM/4');
+gt(mdl, 'orbit_deg', 'MissionMonitor/7');      % GCS 상태판 (선회 진행)
 add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailTag'], 'OutDataTypeStr', 'double', ...
           'Position', [760 300 790 320]);
 L(mdl, 'MissionFSM/5', 'FailTag/1');  gt(mdl, 'fail', 'FailTag/1');

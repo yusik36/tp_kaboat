@@ -8,7 +8,8 @@ function ss = add_gcs(m, pos, vrx)
 ss = [m '/GCS'];
 add_block('built-in/Subsystem', ss, 'Position', pos);
 tags = {'x_n','y_n','psi','u','v','r','FL','FR','FB','x_ref','y_ref','psi_ref','u_cmd','v_cmd', ...
-        'seg','mode','k','bay','fail','nav_ok','contacts','pos_mode'};
+        'seg','mode','k','bay','fail','nav_ok','contacts','pos_mode', ...
+        'sb_col','orb_dir','orbit_deg','dk_conf'};      % 11-30: 탐색 본 색·방향·선회각, 도킹 표 수
 add_block('simulink/Signal Routing/Mux', [ss '/Mux'], 'Inputs', num2str(numel(tags)), ...
           'Position', [300 20 310 20+numel(tags)*30]);
 for i = 1:numel(tags)

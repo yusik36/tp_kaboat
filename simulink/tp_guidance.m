@@ -28,9 +28,11 @@ function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, g
 
 persistent mode_prev idx crab_x crab_y hold_x hold_y entry_x entry_y via_left idx_c chi_prev
 persistent c_x c_y votes dir_cur dir_lock v_ramp h_lead via4 r_int
+persistent lat_on lat_x lat_y px_prev py_prev sp_f hold_psi
 if isempty(mode_prev)
     mode_prev = -1; idx = 1; crab_x = 0; crab_y = 0; hold_x = 0; hold_y = 0; entry_x = 0; entry_y = 0;
     via_left = false; idx_c = 1; chi_prev = 0;
+    lat_on = false; lat_x = 0; lat_y = 0; px_prev = x_n; py_prev = y_n; sp_f = 0; hold_psi = 0;
     c_x = 0; c_y = 0; votes = zeros(1, 3); dir_cur = 1; dir_lock = false; v_ramp = 0; h_lead = 0; via4 = false; r_int = 0;
 end
 goal_x = x_n;  goal_y = y_n;
@@ -38,6 +40,9 @@ entered = (mode ~= mode_prev);
 mode_prev = mode;
 kk = min(max(round(k), 1), 3);
 bb = min(max(round(bay), 1), 3);
+% 위치 차분으로 낸 속력 (위치유지 붙잡기용, 1 차 저역 0.5 s)
+sp_f = sp_f + (G.Ts/0.5)*(sqrt((x_n - px_prev)^2 + (y_n - py_prev)^2)/G.Ts - sp_f);
+px_prev = x_n;  py_prev = y_n;
 
 % 탐색: 부표 중심 추정과 색 투표 (SearchGo 에 들어올 때 알려진 좌표로 초기화)
 if round(mode) == 9 && entered
@@ -71,6 +76,8 @@ switch round(mode)
         tgt_x = G.gate_path(end, 1);  tgt_y = G.gate_path(end, 2);
     case 2   % HoldWP1
         [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.wp1(1), G.wp1(2), G.psi_wp1, G);
+        [x_ref, y_ref, lat_on, lat_x, lat_y] = hold_latch(entered, x_n, y_n, G.wp1(1), G.wp1(2), sp_f, ...
+                                                         x_ref, y_ref, lat_on, lat_x, lat_y, G);
         tgt_x = G.wp1(1);  tgt_y = G.wp1(2);
     case 3   % DockSelect: 표식 관측점, 북향
         [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.look(1), G.look(2), 0, G);
@@ -161,7 +168,13 @@ switch round(mode)
         end
         tgt_x = c_x;  tgt_y = c_y;
     case 11  % HoldWP2
-        [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.wp2(1), G.wp2(2), G.psi_wp2, G);
+        % 11-30: 서향(psi_wp2)으로 돌려 세우면 노랑에서 오는 배가 150° 넘게 제자리에서 돌며 유지 판정이 늦음.
+        %   G.wp2_turn = 0 이면 들어온 방향 그대로 멈춤 (Avoid 가 출발하며 돎)
+        if entered, hold_psi = atan2(G.wp2(2) - y_n, G.wp2(1) - x_n); end
+        if G.wp2_turn > 0.5, hold_psi = G.psi_wp2; end
+        [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.wp2(1), G.wp2(2), hold_psi, G);
+        [x_ref, y_ref, lat_on, lat_x, lat_y] = hold_latch(entered, x_n, y_n, G.wp2(1), G.wp2(2), sp_f, ...
+                                                         x_ref, y_ref, lat_on, lat_x, lat_y, G);
         tgt_x = G.wp2(1);  tgt_y = G.wp2(2);
     case 12  % Avoid: 1단계는 정해 둔 지그재그 경로를 LOS 로 (2단계에서 VFH 로 바꿈)
         if entered, idx = 1;  idx_c = 1;  chi_prev = psi; end
@@ -268,6 +281,17 @@ for j = -6:6
     cost = sqrt((qx - px)^2 + (qy - py)^2)/G.U_tr + ext*G.rd/G.V_sway;
     if cost < best, best = cost;  ex = qx;  ey = qy; end
 end
+end
+
+function [xr, yr, on, lx, ly] = hold_latch(entered, x_n, y_n, tx, ty, sp, xr, yr, on, lx, ly, G)
+% 위치유지 붙잡기 (11-30 시간 단축). 1 m/s 로 들어오다 정지점을 0.7 m 지나친 뒤, 정확히 정지점으로 되돌아가며
+%   0.1 m/s 안팎으로 6 s 가까이 기어서 정지 판정(V_hold)을 못 셌음 (가제보 HoldWP1 21 s, HoldWP2 40 s)
+%   -> 정지점 R_hold 안에서 거의 멈추면(sp < G.V_latch) 그 자리를 정지점으로 삼음. 채점은 부표 5 m 안이라 상관없음
+if entered, on = false; end
+if ~on && sqrt((x_n - tx)^2 + (y_n - ty)^2) < G.R_hold && sp < G.V_latch
+    on = true;  lx = x_n;  ly = y_n;
+end
+if on, xr = lx;  yr = ly; end
 end
 
 function d = seg_dist(px, py, ax, ay, bx, by)

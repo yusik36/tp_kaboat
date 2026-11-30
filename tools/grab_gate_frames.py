@@ -68,6 +68,19 @@ SEARCH_SPOTS = {
     's_red2g': (-36.0, 27.0, 190),   # 빨강을 돌고 초록 쪽을 봄 (21 m)
     's_g2y':   (-53.0, 20.0, -40),   # 초록을 돌고 노랑 쪽을 봄 (17 m)
 }
+#  도킹 표식 (2d, 11-30). 판은 동 -8.6 / 0 / +8.6, 북 29.38, 높이 3.0 m. --set dock -> data/dock_frames/
+DOCK_SPOTS = {
+    'd_look':   (0.0, 17.0, 90),     # 관측점 (setup.m enu.dock_look), 판까지 12.4 m
+    'd_look_w': (-2.5, 17.0, 90),    # 관측점에서 서쪽으로 밀림
+    'd_look_e': (2.5, 17.0, 90),     # 동쪽으로 밀림
+    'd_yaw_l':  (0.0, 17.0, 105),    # 선수가 서쪽으로 15 도
+    'd_yaw_r':  (0.0, 17.0, 75),     # 동쪽으로 15 도
+    'd_far':    (0.0, 12.0, 90),     # 17.4 m (WP1 근처)
+    'd_wp1':    (-3.0, 10.0, 90),    # WP1 유지점 (setup.m G.wp1), 19.6 m
+    'd_near':   (0.0, 19.5, 90),     # 9.9 m, 옆 판이 화각 끝에 걸림
+    'd_obl_w':  (-6.0, 15.0, 70),    # 서쪽에서 비스듬히
+    'd_obl_e':  (6.0, 15.0, 110),    # 동쪽에서 비스듬히
+}
 #  옆걸음 선회 중 자세 (2c, 11-30): 반경 5 m 원 위 네 곳에서 부표 중심을 바라봄. 배경(도크 표식, 다른 부표)이 바뀌는 걸 봄
 for _nm, (_bx, _by) in (('red', (-31.0, 28.0)), ('grn', (-57.0, 23.0)), ('ylw', (-42.0, 7.0))):
     for _a in (0, 90, 180, 270):
@@ -126,14 +139,14 @@ class Grab(Node):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--only', nargs='*', default=None)
-    ap.add_argument('--set', choices=('gate', 'search'), default='gate',
+    ap.add_argument('--set', choices=('gate', 'search', 'dock'), default='gate',
                     help='gate: 게이트 자리 -> data/gate_frames, search: 탐색 부표 자리 -> data/search_frames')
     ap.add_argument('--out', default=None)
     ap.add_argument('--settle', type=float, default=3.0, help='옮긴 뒤 가라앉히는 시간 [s]')
     a = ap.parse_args()
     if not GOTO:
         sys.exit('강의 저장소를 못 찾음 (CAPSTONE_DIR)')
-    spots = SPOTS if a.set == 'gate' else SEARCH_SPOTS
+    spots = {'gate': SPOTS, 'search': SEARCH_SPOTS, 'dock': DOCK_SPOTS}[a.set]
     if a.out is None:
         a.out = os.path.join(ROOT, 'data', a.set + '_frames')
     os.makedirs(a.out, exist_ok=True)

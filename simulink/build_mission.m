@@ -35,11 +35,12 @@ end
 add_gate_input(mdl, [40 600 180 700], vrx);     % /tp/gate -> gate_ok gate_chi ... (오프라인판은 0)
 add_avoid_input(mdl, [40 760 180 860], vrx);    % W09 /vfh/* -> oa_ok oa_chi oa_u vfh_seen, goal -> /usv/state/goal_enu
 add_buoy_input(mdl, [40 920 180 1020], vrx);    % /tp/buoys -> sb_ok sb_x sb_y sb_col (오프라인판은 0)
+add_dock_input(mdl, [40 1080 180 1180], vrx);   % /tp/placards -> dk_bay dk_conf (오프라인판은 0)
 
 % --- 2. 판정 플래그 ---------------------------------------------------------
 fn(mdl, 'MissionMonitor', [260 60 420 400], strjoin({
-'function [gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = MissionMonitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, orb_dir, G)'
-'[gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = tp_monitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, orb_dir, G);'
+'function [gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = MissionMonitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, orb_dir, dk_bay, dk_conf, G)'
+'[gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = tp_monitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, orb_dir, dk_bay, dk_conf, G);'
 }, newline), {'G'});
 
 % --- 3. 임무 판단 -----------------------------------------------------------
@@ -67,6 +68,8 @@ for i = 1:5, L(mdl, ['Fr_' nav{i} '_Mon/1'], sprintf('MissionMonitor/%d', 2 + i)
 L(mdl, 'Guidance/5', 'MissionMonitor/8');
 L(mdl, 'Guidance/7', 'MissionMonitor/9');  L(mdl, 'Guidance/8', 'MissionMonitor/10');
 L(mdl, 'Guidance/11', 'MissionMonitor/11');
+fr(mdl, 'dk_bay', 'Mon');   L(mdl, 'Fr_dk_bay_Mon/1', 'MissionMonitor/12');
+fr(mdl, 'dk_conf', 'Mon');  L(mdl, 'Fr_dk_conf_Mon/1', 'MissionMonitor/13');
 % FSM 입력: nav_ok gate_cnt at_pt hold_ok align_ok bay_id bay_conf orbit_deg fin_cross
 L(mdl, 'Fr_nav_ok_Fsm/1', 'MissionFSM/1');
 for i = 1:8, L(mdl, sprintf('MissionMonitor/%d', i), sprintf('MissionFSM/%d', 1 + i)); end
@@ -104,7 +107,8 @@ add_gcs(mdl, [1500 700 1640 820], vrx);
 %  31 gate_ok 32 gate_npass (인지로 센 통과 수) 33 gate_state (0 LOST 1 OK 2 ONE_SIDE 3 BLOCKED)
 %  34 oa_ok (회피 침로 사용) 35 vfh_seen (회피기 붙음)
 %  36 sb_ok (탐색 부표 인지) 37 orb_dir (선회 방향 +1 시계 -1 반시계) 38 sb_col (본 색 1 빨강 2 초록 3 노랑)
-add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '38', 'Position', [1760 40 1770 900]);
+%  39 dk_bay (지정 표식으로 본 베이, 0 못 봄) 40 dk_conf (그 표 수)
+add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '40', 'Position', [1760 40 1770 900]);
 add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailDbl'], 'OutDataTypeStr', 'double', ...
           'Position', [1680 120 1720 140]);
 for i = 1:4, L(mdl, sprintf('MissionFSM/%d', i), sprintf('LogMux/%d', i)); end
@@ -130,6 +134,8 @@ fr(mdl, 'vfh_seen', 'Log');    L(mdl, 'Fr_vfh_seen_Log/1', 'LogMux/35');
 fr(mdl, 'sb_ok', 'Log');       L(mdl, 'Fr_sb_ok_Log/1', 'LogMux/36');
 fr(mdl, 'orb_dir', 'Log');     L(mdl, 'Fr_orb_dir_Log/1', 'LogMux/37');
 fr(mdl, 'sb_col', 'Log');      L(mdl, 'Fr_sb_col_Log/1', 'LogMux/38');
+fr(mdl, 'dk_bay', 'Log');      L(mdl, 'Fr_dk_bay_Log/1', 'LogMux/39');
+fr(mdl, 'dk_conf', 'Log');     L(mdl, 'Fr_dk_conf_Log/1', 'LogMux/40');
 add_block('simulink/Sinks/To Workspace', [mdl '/log_tp'], 'VariableName', 'log_tp', ...
           'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [1830 450 1910 480]);
 L(mdl, 'LogMux/1', 'log_tp/1');

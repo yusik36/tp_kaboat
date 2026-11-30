@@ -27,11 +27,11 @@ function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, g
 %#codegen
 
 persistent mode_prev idx crab_x crab_y hold_x hold_y entry_x entry_y via_left idx_c chi_prev
-persistent c_x c_y votes dir_cur dir_lock v_ramp h_lead
+persistent c_x c_y votes dir_cur dir_lock v_ramp h_lead via4
 if isempty(mode_prev)
     mode_prev = -1; idx = 1; crab_x = 0; crab_y = 0; hold_x = 0; hold_y = 0; entry_x = 0; entry_y = 0;
     via_left = false; idx_c = 1; chi_prev = 0;
-    c_x = 0; c_y = 0; votes = zeros(1, 3); dir_cur = 1; dir_lock = false; v_ramp = 0; h_lead = 0;
+    c_x = 0; c_y = 0; votes = zeros(1, 3); dir_cur = 1; dir_lock = false; v_ramp = 0; h_lead = 0; via4 = false;
 end
 goal_x = x_n;  goal_y = y_n;
 entered = (mode ~= mode_prev);
@@ -76,7 +76,19 @@ switch round(mode)
         [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.look(1), G.look(2), 0, G);
         tgt_x = G.look(1);  tgt_y = G.look(2);
     case 4   % DockApproach: 고른 베이의 옆걸음 시작점, 도착하면 서향
-        [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.appr(bb,1), G.appr(bb,2), G.psi_dock, G);
+        % 2d (11-30): 베이를 WP1 에서 바로 정하게 되자 WP1 -> 동쪽 베이 직선이 WP1 부표 위를 지나 접촉 1 회.
+        %   직선이 부표에서 G.R_clear 안을 지나면 부표 북쪽 경유점(같은 동 좌표, 북 G.via4_n)을 먼저 지나감
+        if entered
+            via4 = seg_dist(G.wp1_buoy(1), G.wp1_buoy(2), x_n, y_n, G.appr(bb,1), G.appr(bb,2)) < G.R_clear;
+            entry_x = G.via4_n;  entry_y = y_n;
+        end
+        if via4 && sqrt((entry_x - x_n)^2 + (entry_y - y_n)^2) < G.R_goto, via4 = false; end
+        if via4
+            b = atan2(entry_y - y_n, entry_x - x_n);
+            [xd_ff, yd_ff] = vel(min(G.U_tr, 0.6), b);  psi_ref = b;  pos_mode = 0;
+        else
+            [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.appr(bb,1), G.appr(bb,2), G.psi_dock, G);
+        end
         tgt_x = G.appr(bb,1);  tgt_y = G.appr(bb,2);
     case 5   % DockAlign: 시작점에 묶고 서향으로 맞추며 멈춤
         x_ref = G.appr(bb,1);  y_ref = G.appr(bb,2);  psi_ref = G.psi_dock;  pos_mode = 1;
@@ -208,6 +220,14 @@ if d > G.R_goto
 else
     xd = 0;  yd = 0;  psi_ref = psi_end;  pos_mode = 1;
 end
+end
+
+function d = seg_dist(px, py, ax, ay, bx, by)
+% 점 P 에서 선분 AB 까지 거리
+vx = bx - ax;  vy = by - ay;  L2 = vx^2 + vy^2;
+if L2 < 1e-9, d = sqrt((px - ax)^2 + (py - ay)^2); return; end
+t = min(max(((px - ax)*vx + (py - ay)*vy)/L2, 0), 1);
+d = sqrt((px - ax - t*vx)^2 + (py - ay - t*vy)^2);
 end
 
 function [x, y] = slide(x, y, tx, ty, step)

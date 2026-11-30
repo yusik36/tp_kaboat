@@ -63,7 +63,7 @@ T_hold   = 6.0;    % 연속 유지 시간 [s]       (채점 5 s)
 R_orbit  = 5.0;    % 탐색 선회 반경 [m]
 psi_tol  = 5;      % 도킹 정렬 자세오차 [deg]
 U_align  = 0.20;   % 도킹 정렬 전진속력 [m/s] (채점 0.25 m/s)
-N_conf   = 10;     % 베이 판정 연속 횟수
+N_conf   = 10;     % 베이 결정에 필요한 지정 표식 관측 수 (/tp/placards 10 Hz -> 약 1 s)
 
 %% 상태 타임아웃 [s] (안전장치. 1단계 실측 뒤 조정)
 %  타임아웃은 구간(바깥 상자) 단위로 걸고, 탐색만 부표마다 검.
@@ -152,7 +152,20 @@ G.fin_yn = enu.fin_x;                                  % 종료선 (동 좌표 =
 G.R_hold = 0.9;  G.V_hold = V_hold;  G.T_hold = T_hold;
 G.psi_tol = 2*pi/180;  G.U_align = U_align;            % 옆걸음 전 정렬은 2° (B3 문턱 5° 에 여유. 5° 로 두면 오프라인 4.92°)
 G.R_pt = 1.0;  G.R_pt_go = 1.5;                       % 도착 판정 반경 (정밀 / 이동)
-G.bay_fixed = 2;     % 1단계: 지정 베이를 고정값으로 (2 = 가운데). 2단계에서 /tp/placards 로 바꿈
+%% 도킹 지정 표식 (2d, 11-30 사용자 결정: 시작 파라미터로 받음. 현장에서 지정되면 Run 전에 이 줄만 바꿈)
+%   색: red green blue yellow orange / 모양: triangle circle square.  월드: 서 파랑 네모, 가운데 초록 원형, 동 빨강 삼각형
+dock_target = {'green', 'circle'};
+G.dock_color = find(strcmp(dock_target{1}, {'red','green','blue','yellow','orange'}));
+G.dock_shape = find(strcmp(dock_target{2}, {'triangle','circle','square'}));
+assert(~isempty(G.dock_color) && ~isempty(G.dock_shape), 'dock_target 철자 확인: %s %s', dock_target{:});
+G.plate_xn = 29.38;          % 표식 판 북 좌표 (= NED x) [m]. 베이 선택 때 방위 광선을 이 선과 만나게 함
+G.bay_e = enu.bay_x;         % 베이 중심 동 좌표 (= NED y)
+G.N_bay = N_conf;
+G.T_bay_fb = 15;     % 관측점에서 이 시간 [s] 동안 지정 표식을 못 보면 G.bay_fixed 로 감 (오프라인판은 늘 이 길)
+G.bay_fixed = 2;     % 인지가 없을 때 쓰는 베이 (2 = 가운데)
+G.wp1_buoy = enu2ned(enu.wp1);   % WP1 부표 (실물). DockApproach 직선이 이 근처를 지나면 돌아감
+G.R_clear = 3.5;     % 부표 중심에서 이 거리 안을 지나는 직선은 피함 (선체 반길이 2.45 + 부표 + 여유) [m]
+G.via4_n = 15.0;     % 돌아갈 때 경유점 북 좌표 (부표 북쪽 5 m) [m]
 G.Ts = Ts_ctrl;
 
 fprintf('setup 완료: ROS_DOMAIN_ID=%s, Ts_ctrl=%.2f s\n', getenv('ROS_DOMAIN_ID'), Ts_ctrl);

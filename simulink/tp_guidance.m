@@ -27,11 +27,11 @@ function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, g
 %#codegen
 
 persistent mode_prev idx crab_x crab_y hold_x hold_y entry_x entry_y via_left idx_c chi_prev
-persistent c_x c_y votes dir_cur dir_lock v_ramp h_lead via4
+persistent c_x c_y votes dir_cur dir_lock v_ramp h_lead via4 r_int
 if isempty(mode_prev)
     mode_prev = -1; idx = 1; crab_x = 0; crab_y = 0; hold_x = 0; hold_y = 0; entry_x = 0; entry_y = 0;
     via_left = false; idx_c = 1; chi_prev = 0;
-    c_x = 0; c_y = 0; votes = zeros(1, 3); dir_cur = 1; dir_lock = false; v_ramp = 0; h_lead = 0; via4 = false;
+    c_x = 0; c_y = 0; votes = zeros(1, 3); dir_cur = 1; dir_lock = false; v_ramp = 0; h_lead = 0; via4 = false; r_int = 0;
 end
 goal_x = x_n;  goal_y = y_n;
 entered = (mode ~= mode_prev);
@@ -103,10 +103,10 @@ switch round(mode)
         tgt_x = x_ref;  tgt_y = y_ref;
     case 8   % DockExit: 옆걸음으로 시작점까지 되돌아 나옴
         if entered, crab_x = G.inbay(bb,1);  crab_y = G.inbay(bb,2); end
-        [crab_x, crab_y] = slide(crab_x, crab_y, G.appr(bb,1), G.appr(bb,2), G.V_crab*G.Ts);
+        [crab_x, crab_y] = slide(crab_x, crab_y, G.appr(bb,1), G.appr(bb,2), G.V_exit*G.Ts);   % 나올 때는 채점 아님 -> 더 빨리 (11-30)
         x_ref = crab_x;  y_ref = crab_y;  psi_ref = G.psi_dock;  pos_mode = 1;
         tgt_x = G.appr(bb,1);  tgt_y = G.appr(bb,2);
-    case 9   % SearchGo(k): 궤도 위에서 배와 가장 가까운 점으로
+    case 9   % SearchGo(k): 궤도 위 진입점으로 (orbit_entry: 가는 거리와 360° 뒤 더 돌 호를 같이 봄)
         if entered
             via_left = (kk == 1 && y_n > G.via_dock(2));   % 도크 쪽에서 출발하면 경유점부터
             if via_left
@@ -114,8 +114,8 @@ switch round(mode)
             else
                 px = x_n;  py = y_n;
             end
-            dx = px - G.buoy(kk,1);  dy = py - G.buoy(kk,2);  d = max(sqrt(dx^2 + dy^2), 1e-3);
-            entry_x = G.buoy(kk,1) + G.rd*dx/d;  entry_y = G.buoy(kk,2) + G.rd*dy/d;
+            [entry_x, entry_y] = orbit_entry(px, py, G.buoy(kk,1), G.buoy(kk,2), ...
+                                             G.orbit_next(kk,1), G.orbit_next(kk,2), G.dir(kk), G);
         end
         if via_left && sqrt((G.via_dock(1) - x_n)^2 + (G.via_dock(2) - y_n)^2) < G.R_goto
             via_left = false;
@@ -130,7 +130,7 @@ switch round(mode)
         end
         tgt_x = entry_x;  tgt_y = entry_y;
     case 10  % SearchOrbit(k)
-        if entered, chi_prev = psi;  v_ramp = 0;  h_lead = 0; end
+        if entered, chi_prev = psi;  v_ramp = 0;  h_lead = 0;  r_int = 0; end
         dx = x_n - c_x;  dy = y_n - c_y;  r = max(sqrt(dx^2 + dy^2), 1e-3);  th = atan2(dy, dx);
         if G.orbit_style > 0.5
             % 옆걸음 선회: 선수는 부표 중심, 속도는 (반경 방향 보정) + (접선 방향 dir*V)
@@ -146,7 +146,10 @@ switch round(mode)
             v_ramp = min(v_ramp + G.a_sway*G.Ts, G.V_sway);             % 계단 대신 램프 (1b: 계단 v 지령이면 D6 초과)
             % 부표 방위 오차가 psi_go/2 안이면 전속, psi_go 에서 0 (부표를 아직 못 바라보면 옆으로 안 감)
             Vt = dir_cur * v_ramp * min(1, max(0, 2*(1 - abs(e_h)/G.psi_go)));
-            Vr = -min(max(G.k_rad*(r - G.rd), -G.U_rad), G.U_rad);       % 바깥 + (멀면 안쪽으로)
+            % 빨리 돌면 속도 루프 지연으로 바깥으로 밀림 (11-30 가제보 0.8 m/s: 4.5 -> 5.1 m) -> 반경 오차 적분
+            %   궤도에 붙은 뒤(dir_lock)에만 쌓음 (다가오는 동안 쌓이면 넘침)
+            if dir_lock, r_int = min(max(r_int + G.ki_rad*(r - G.rd)*G.Ts, -G.U_rad), G.U_rad); end
+            Vr = -min(max(G.k_rad*(r - G.rd) + r_int, -G.U_rad), G.U_rad);       % 바깥 + (멀면 안쪽으로)
             % NED 시계방향(theta 증가) 접선 = (-sin th, cos th)
             xd_ff = Vr*cos(th) - Vt*sin(th);
             yd_ff = Vr*sin(th) + Vt*cos(th);
@@ -219,6 +222,36 @@ if d > G.R_goto
     xd = U*cos(b);  yd = U*sin(b);  psi_ref = b;  pos_mode = 0;
 else
     xd = 0;  yd = 0;  psi_ref = psi_end;  pos_mode = 1;
+end
+end
+
+function [ex, ey] = orbit_entry(px, py, cx, cy, nx, ny, dr, G)
+% 선회 진입점 (11-30 시간 단축). 예전에는 배에서 가장 가까운 궤도 점이었는데, 거기서 한 바퀴 돌면
+%   다음 목표로 가는 직선이 부표 R_clear 안을 지나는 자리라 더 돌아야 했음 (가제보 노랑 432°, 빨강 367°)
+%   가까운 점 둘레 ±60° 후보마다 (가는 거리 / U_tr) + (360° 뒤 더 돌 호 / V_sway) 를 재서 가장 작은 곳
+%   dr: 알려진 색 배치로 본 선회 방향 (G.dir). 가는 직선이 부표 R_clear 안을 지나는 후보는 뺌
+th0 = atan2(py - cy, px - cx);
+best = 1e9;  ex = cx + G.rd*cos(th0);  ey = cy + G.rd*sin(th0);
+for j = -6:6
+    th = th0 + j*10*pi/180;
+    qx = cx + G.rd*cos(th);  qy = cy + G.rd*sin(th);
+    if j ~= 0 && seg_dist(cx, cy, px, py, qx, qy) < G.R_clear, continue; end
+    % 실제 선회는 진입점 앞뒤 ±20° 어디서든 시작될 수 있음 (도착 판정 R_pt_go 1.5 m 전에 넘어감.
+    %   11-30 오프라인: 경계 7° 를 골랐는데 -6° 에서 시작해 다시 464°) -> 셋 중 가장 많이 더 돌 각으로 봄
+    ext = 0;
+    for sh = -20:20:20
+        e = 0;                                 % 더 돌 각 [rad]: 10° 씩 앞으로 가며 나갈 수 있는지 봄
+        while e < 2*pi
+            a = th + dr*(sh*pi/180 + e);
+            ox = G.rd*cos(a);  oy = G.rd*sin(a);   % 부표 중심 기준 배 위치
+            vx = nx - (cx + ox);  vy = ny - (cy + oy);  vn = max(sqrt(vx^2 + vy^2), 1e-3);
+            if ox*vx + oy*vy >= 0 || abs(ox*vy - oy*vx)/vn >= G.R_exit, break; end
+            e = e + 10*pi/180;
+        end
+        ext = max(ext, e);
+    end
+    cost = sqrt((qx - px)^2 + (qy - py)^2)/G.U_tr + ext*G.rd/G.V_sway;
+    if cost < best, best = cost;  ex = qx;  ey = qy; end
 end
 end
 

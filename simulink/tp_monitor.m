@@ -76,13 +76,17 @@ if m == 10
     end
 end
 orbit_deg = acc*180/pi;
-% 360° 를 넘겨도 다음 목표 쪽으로 빠져나갈 수 없는 자리면(직선이 부표 원 안을 지나면) 조금 더 돎
-%   다음 목표 방향과 부표 바깥 방향의 내적이 양수 = 원 밖으로 나가며 출발
+% 360° 를 넘겨도 다음 목표로 가는 직선이 부표에서 G.R_exit 안을 지나면 조금 더 돎
+%   예전(11-30 까지)은 "원 밖으로 나가며 출발"(내적 > 0)만 허용해 빨강 419°, 노랑 481° 까지 돎
+%   직선이 부표를 R_exit 밖으로 비켜 가기만 하면 되므로 그만큼 일찍 나감 (시간 단축 11-30)
 if m == 10 && orbit_deg >= 360
     dx = x_n - tgt_x;  dy = y_n - tgt_y;
     nx = G.orbit_next(kk,1) - x_n;  ny = G.orbit_next(kk,2) - y_n;
     if dx*nx + dy*ny < 0
-        orbit_deg = 359.9;
+        dn = max(sqrt(nx^2 + ny^2), 1e-3);
+        if abs(dx*ny - dy*nx)/dn < G.R_exit        % 부표 중심에서 직선까지 거리
+            orbit_deg = 359.9;
+        end
     end
 end
 

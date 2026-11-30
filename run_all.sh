@@ -56,6 +56,10 @@ echo "접촉 집계 시작 (logs/contacts.csv)"
 python3 "$HERE/ros2/tp_gate_node.py" --log "$HERE/logs" > "$HERE/logs/gate_node.log" 2>&1 &
 echo "게이트 인지 시작 (/tp/gate)"
 
+# 인지: 탐색 부표 세 색 (/tp/buoys, logs/search_node.csv). 방위·거리만 냄. 선회 지령은 Simulink (C2)
+python3 "$HERE/ros2/tp_search_node.py" --log "$HERE/logs" > "$HERE/logs/search_node.log" 2>&1 &
+echo "탐색 부표 인지 시작 (/tp/buoys)"
+
 # 장애물회피: 강의 W09 회피기를 그대로 씀 (실행 파일, 소스 없음).
 #   배의 .../scan 은 라이다 높이 수평 한 줄이라 낮은 차단벽(1.2 m)·돔(1.35 m) 위로 지나감 (11-26 실측 440 칸 중 16 칸)
 #   -> 점군에서 높이 0.65~3 m 띠로 만든 /tp/scan 을 회피기에 먹임 (0.65 m 는 WP2 판정 링(표시용) 을 빼려고)

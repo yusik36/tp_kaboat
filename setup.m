@@ -72,7 +72,7 @@ To_Gate  = 60;     % GateRun
 To_Hold  = 60;     % HoldWP1, HoldWP2 각각
 To_Dock  = 200;    % Dock 전체 (선택~빠져나옴)
 To_SGo   = 60;     % 부표 하나로 가는 데
-To_SOrb  = 90;     % 부표 하나를 도는 데
+To_SOrb  = 120;    % 부표 하나를 도는 데 (옆걸음 선회 0.5 m/s 면 둘레 31.4 m 에 63 s + 램프·정렬)
 To_Avoid = 180;    % Avoid
 
 %  fail 비트: GateRun 1, HoldWP1 2, Dock 4, Search 8, HoldWP2 16, Avoid 32
@@ -105,6 +105,20 @@ G.use_gate_percep = 1;   % 1 = 게이트 구간에서 /tp/gate (카메라·라�
 G.T_gate_hold = 0.5;     % /tp/gate 가 끊겨도 마지막 침로를 유지하는 시간 [s] (피지카 judgment plan_hold_s)
 G.rd      = R_orbit; % 선회 반경 [m]
 G.pc      = 0.4;     % 벡터필드 모양 계수 (부호는 buoy_dir 로 줌)
+% 2c 탐색 (11-30 사용자 설계): 부표를 카메라 한가운데 두고 옆걸음으로 돎. 0 이면 예전 벡터필드 선회
+G.orbit_style = 1;
+G.V_sway  = 0.5;     % 옆걸음 접선 속력 [m/s] (횡 한계 V_ned_max 0.6 안쪽)
+G.a_sway  = 0.1;     % 접선 속력 램프 [m/s^2]
+G.k_rad   = 0.4;     % 반경 오차 -> 앞뒤 속도 [1/s]
+G.U_rad   = 0.3;     % 반경 보정 속도 상한 [m/s]
+G.psi_go  = 30*pi/180;   % 부표 방위 오차가 이보다 크면 옆으로 안 가고 먼저 돌아봄 (절반 안이면 전속) [rad]
+G.ki_h    = 0.5;     % 선수 뒤처짐 적분 이득 [1/s]
+G.lead_max = 25*pi/180;  % 앞당김 상한 [rad]
+G.a_buoy  = 0.1;     % 인지한 부표 중심으로 당기는 비율 (스텝당, 20 Hz -> 시정수 약 0.5 s)
+G.N_col   = 5;       % 이만큼 같은 색을 보면 그 색 규정으로 방향을 정함
+G.col_dir = [+1 +1 -1];  % 색(빨강 초록 노랑) -> 방향 (규정 5.2(6))
+G.R_assoc = 6.0;     % 관측을 k 번째 부표로 받아들이는 거리 (알려진 좌표에서) [m]
+G.T_buoy_hold = 0.5; % /tp/buoys 가 끊겨도 마지막 관측을 쓰는 시간 [s]
 % 항로추종: 출발선 → 게이트 중심 6 개 → 6번 게이트 5 m 뒤
 G.gate_path = enu2ned([enu.start; [enu.gate_x(:) enu.gate_y(:)]; -2.6 6.5]);
 G.gate_xn   = enu.gate_y(:);                           % 게이트선 북 좌표 (통과 판정)

@@ -1,5 +1,6 @@
-function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y] = ...
-         tp_guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, G)
+function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir] = ...
+         tp_guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, ...
+                     sb_ok, sb_x, sb_y, sb_col, G)
 %TP_GUIDANCE  mode 별 지령 생성 (Guidance 블록이 부름). 좌표는 전부 NED
 %
 %   출력은 Control 입력과 같음: 위치 지령, 속도 지령, 선수각 지령, pos_mode
@@ -17,18 +18,41 @@ function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, g
 %                    LOS 를 기본으로 하고 oa 일 때만 회피 침로. goal_x·goal_y 는 지금 쫓는 경유점 (회피기에 보냄)
 %     경계 보호       Avoid 중 가상경계선(북 -46·-8)까지 fence_guard 안이면 바깥쪽 침로 성분을 막음 (이탈 = 실격)
 %     침로 변화율     GateRun·Avoid 에서 psi_ref 변화를 chi_rate 로 제한 (인지·회피↔LOS 전환 때 계단 방지)
+%     옆걸음 선회     (2c, 11-30 사용자 설계) G.orbit_style = 1. 카메라가 틸팅이 안 되므로 선수를 늘 부표 중심에
+%                    두고(부표가 화면 한가운데) 옆걸음으로 돎. 반경은 앞뒤 속도, 돌기는 옆 속도로 맞춤.
+%                    중심은 알려진 좌표에서 시작해 BuoyIn(sb_*) 관측 쪽으로 당김. 끊기면 마지막 추정 그대로.
+%                    방향은 본 색으로 (규정 5.2(6) 빨강·초록 시계, 노랑 반시계). 못 봤으면 G.dir.
+%                    orb_dir 는 Monitor 가 바퀴 수를 셀 때 씀 (선회 중심은 tgt_x·tgt_y)
+%                    G.orbit_style = 0 이면 예전 W08 벡터필드 선회 (비교용)
 %#codegen
 
 persistent mode_prev idx crab_x crab_y hold_x hold_y entry_x entry_y via_left idx_c chi_prev
+persistent c_x c_y votes dir_cur dir_lock v_ramp h_lead
 if isempty(mode_prev)
     mode_prev = -1; idx = 1; crab_x = 0; crab_y = 0; hold_x = 0; hold_y = 0; entry_x = 0; entry_y = 0;
     via_left = false; idx_c = 1; chi_prev = 0;
+    c_x = 0; c_y = 0; votes = zeros(1, 3); dir_cur = 1; dir_lock = false; v_ramp = 0; h_lead = 0;
 end
 goal_x = x_n;  goal_y = y_n;
 entered = (mode ~= mode_prev);
 mode_prev = mode;
 kk = min(max(round(k), 1), 3);
 bb = min(max(round(bay), 1), 3);
+
+% 탐색: 부표 중심 추정과 색 투표 (SearchGo 에 들어올 때 알려진 좌표로 초기화)
+if round(mode) == 9 && entered
+    c_x = G.buoy(kk,1);  c_y = G.buoy(kk,2);  votes = zeros(1, 3);  dir_cur = G.dir(kk);  dir_lock = false;
+end
+if (round(mode) == 9 || round(mode) == 10) && sb_ok > 0.5
+    c_x = c_x + G.a_buoy*(sb_x - c_x);  c_y = c_y + G.a_buoy*(sb_y - c_y);
+    cc = min(max(round(sb_col), 1), 3);
+    if sb_col > 0.5, votes(cc) = votes(cc) + 1; end
+end
+if ~dir_lock
+    [vm, im] = max(votes);
+    if vm >= G.N_col, dir_cur = G.col_dir(im); end
+end
+orb_dir = dir_cur;
 
 % 기본: 제자리 유지
 x_ref = x_n;  y_ref = y_n;  xd_ff = 0;  yd_ff = 0;  psi_ref = psi;  pos_mode = 1;
@@ -93,10 +117,34 @@ switch round(mode)
             if pos_mode > 0.5, psi_ref = psi; end      % 도착하면 선수각을 그대로 둠 (불필요한 회전 없이 선회로)
         end
         tgt_x = entry_x;  tgt_y = entry_y;
-    case 10  % SearchOrbit(k): 벡터필드 선회. 방향 부호는 색으로
-        chi = loiter(x_n, y_n, G.buoy(kk,1), G.buoy(kk,2), G.rd, G.dir(kk)*G.pc);
-        [xd_ff, yd_ff] = vel(G.U_orbit, chi);  psi_ref = chi;  pos_mode = 0;
-        tgt_x = G.buoy(kk,1);  tgt_y = G.buoy(kk,2);
+    case 10  % SearchOrbit(k)
+        if entered, chi_prev = psi;  v_ramp = 0;  h_lead = 0; end
+        dx = x_n - c_x;  dy = y_n - c_y;  r = max(sqrt(dx^2 + dy^2), 1e-3);  th = atan2(dy, dx);
+        if G.orbit_style > 0.5
+            % 옆걸음 선회: 선수는 부표 중심, 속도는 (반경 방향 보정) + (접선 방향 dir*V)
+            if abs(r - G.rd) < 0.3*G.rd, dir_lock = true; end      % 궤도에 붙으면 방향을 굳힘 (도는 중 뒤집히지 않게)
+            brg = atan2(-dy, -dx);
+            e_h = atan2(sin(brg - psi), cos(brg - psi));
+            % 도는 동안 선수 P-D 가 정상상태로 뒤처짐 (오프라인 11-30: 평균 10°) -> 오차를 적분해 지령을 앞당김
+            %   부표가 화면 한가운데 오게 하는 것이 이 설계의 핵심이라 남겨 두지 않음
+            if abs(e_h) < G.psi_go
+                h_lead = min(max(h_lead + G.ki_h*e_h*G.Ts, -G.lead_max), G.lead_max);
+            end
+            chi = slew(chi_prev, brg + h_lead, G.chi_rate * 0.05);  chi_prev = chi;
+            v_ramp = min(v_ramp + G.a_sway*G.Ts, G.V_sway);             % 계단 대신 램프 (1b: 계단 v 지령이면 D6 초과)
+            % 부표 방위 오차가 psi_go/2 안이면 전속, psi_go 에서 0 (부표를 아직 못 바라보면 옆으로 안 감)
+            Vt = dir_cur * v_ramp * min(1, max(0, 2*(1 - abs(e_h)/G.psi_go)));
+            Vr = -min(max(G.k_rad*(r - G.rd), -G.U_rad), G.U_rad);       % 바깥 + (멀면 안쪽으로)
+            % NED 시계방향(theta 증가) 접선 = (-sin th, cos th)
+            xd_ff = Vr*cos(th) - Vt*sin(th);
+            yd_ff = Vr*sin(th) + Vt*cos(th);
+            psi_ref = chi;  pos_mode = 0;
+        else
+            dir_lock = true;
+            chi = loiter(x_n, y_n, c_x, c_y, G.rd, dir_cur*G.pc);
+            [xd_ff, yd_ff] = vel(G.U_orbit, chi);  psi_ref = chi;  pos_mode = 0;
+        end
+        tgt_x = c_x;  tgt_y = c_y;
     case 11  % HoldWP2
         [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode] = goto(x_n, y_n, G.wp2(1), G.wp2(2), G.psi_wp2, G);
         tgt_x = G.wp2(1);  tgt_y = G.wp2(2);

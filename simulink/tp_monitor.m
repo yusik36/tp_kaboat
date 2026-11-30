@@ -1,5 +1,5 @@
 function [gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_cross] = ...
-         tp_monitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, G)
+         tp_monitor(mode, k, x_n, y_n, psi, u, v, psi_ref, tgt_x, tgt_y, orb_dir, G)
 %TP_MONITOR  MissionFSM 에 넣을 판정 플래그 (MissionMonitor 블록이 부름). 좌표는 NED
 %
 %   gate_cnt   게이트선(북 좌표)을 순서대로 넘은 수. GateRun 동안만 셈
@@ -9,6 +9,7 @@ function [gate_cnt, at_pt, hold_ok, align_ok, bay_id, bay_conf, orbit_deg, fin_c
 %   bay_id     지정 표식과 맞는 베이. 1단계는 관측점에 닿으면 G.bay_fixed (2단계에서 인지로 바꿈)
 %   bay_conf   같은 bay_id 가 이어진 스텝 수
 %   orbit_deg  부표 둘레를 규정 방향으로 돈 누적 각 [deg]. 궤도 근처에 오면 세기 시작 (W08 TurnCount)
+%              중심은 Guidance 의 tgt (인지로 고친 부표 중심), 방향은 orb_dir (본 색으로 정한 방향, 2c)
 %   fin_cross  종료선(동 -70) 을 넘음
 %#codegen
 
@@ -58,13 +59,13 @@ bay_conf = conf;
 
 % 선회 각: 궤도 반경 근처(0.3 rd)에 들어온 뒤부터, 규정 방향(시계 +)으로 돈 각만 더함
 if m == 10
-    dx = x_n - G.buoy(kk,1);  dy = y_n - G.buoy(kk,2);
+    dx = x_n - tgt_x;  dy = y_n - tgt_y;
     r = sqrt(dx^2 + dy^2);  th = atan2(dy, dx);
     if armed < 0.5
         if abs(r - G.rd) <= 0.3*G.rd, armed = 1; th_prev = th; end
     else
         dth = th - th_prev;  dth = atan2(sin(dth), cos(dth));
-        acc = acc + G.dir(kk)*dth;       % NED 에서 theta 증가 = 시계방향
+        acc = acc + orb_dir*dth;         % NED 에서 theta 증가 = 시계방향
         th_prev = th;
     end
 end
@@ -72,7 +73,7 @@ orbit_deg = acc*180/pi;
 % 360° 를 넘겨도 다음 목표 쪽으로 빠져나갈 수 없는 자리면(직선이 부표 원 안을 지나면) 조금 더 돎
 %   다음 목표 방향과 부표 바깥 방향의 내적이 양수 = 원 밖으로 나가며 출발
 if m == 10 && orbit_deg >= 360
-    dx = x_n - G.buoy(kk,1);  dy = y_n - G.buoy(kk,2);
+    dx = x_n - tgt_x;  dy = y_n - tgt_y;
     nx = G.orbit_next(kk,1) - x_n;  ny = G.orbit_next(kk,2) - y_n;
     if dx*nx + dy*ny < 0
         orbit_deg = 359.9;

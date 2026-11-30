@@ -16,6 +16,7 @@
 #   순간이동은 인지 확인용임. 채점 주행에서는 쓰지 않음 (경기규정 6.2(2))
 
 import argparse
+import math
 import os
 import subprocess
 import sys
@@ -67,6 +68,12 @@ SEARCH_SPOTS = {
     's_red2g': (-36.0, 27.0, 190),   # 빨강을 돌고 초록 쪽을 봄 (21 m)
     's_g2y':   (-53.0, 20.0, -40),   # 초록을 돌고 노랑 쪽을 봄 (17 m)
 }
+#  옆걸음 선회 중 자세 (2c, 11-30): 반경 5 m 원 위 네 곳에서 부표 중심을 바라봄. 배경(도크 표식, 다른 부표)이 바뀌는 걸 봄
+for _nm, (_bx, _by) in (('red', (-31.0, 28.0)), ('grn', (-57.0, 23.0)), ('ylw', (-42.0, 7.0))):
+    for _a in (0, 90, 180, 270):
+        _r = math.radians(_a)
+        SEARCH_SPOTS['o_%s_%03d' % (_nm, _a)] = (round(_bx + 5.0 * math.cos(_r), 2),
+                                                 round(_by + 5.0 * math.sin(_r), 2), (_a + 180) % 360)
 
 
 def T_from_tf(t):
@@ -119,18 +126,23 @@ class Grab(Node):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--only', nargs='*', default=None)
-    ap.add_argument('--out', default=os.path.join(ROOT, 'data', 'gate_frames'))
+    ap.add_argument('--set', choices=('gate', 'search'), default='gate',
+                    help='gate: 게이트 자리 -> data/gate_frames, search: 탐색 부표 자리 -> data/search_frames')
+    ap.add_argument('--out', default=None)
     ap.add_argument('--settle', type=float, default=3.0, help='옮긴 뒤 가라앉히는 시간 [s]')
     a = ap.parse_args()
     if not GOTO:
         sys.exit('강의 저장소를 못 찾음 (CAPSTONE_DIR)')
+    spots = SPOTS if a.set == 'gate' else SEARCH_SPOTS
+    if a.out is None:
+        a.out = os.path.join(ROOT, 'data', a.set + '_frames')
     os.makedirs(a.out, exist_ok=True)
 
     rclpy.init()
     node = Grab()
-    names = a.only or list(SPOTS)
+    names = a.only or list(spots)
     for name in names:
-        e, n, yaw = SPOTS[name]
+        e, n, yaw = spots[name]
         subprocess.run(['bash', GOTO, '--', str(e), str(n), str(yaw)],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         time.sleep(a.settle)

@@ -168,10 +168,25 @@ switch round(mode)
         U = G.U_avoid;
         if vfh_seen > 0.5
             % 2b: 굵은 경유점 LOS + W09 회피기 (막혔을 때만 회피 침로·속력)
-            [chi, idx_c] = los(x_n, y_n, G.avoid_coarse, idx_c, G.Delta, G.R_los);
-            goal_x = G.avoid_coarse(idx_c + 1, 1);  goal_y = G.avoid_coarse(idx_c + 1, 2);
+            % 11-30: 굵은 경유점(통로 4 곳)은 목표가 늘 벽 건너 대각선이라 회피기가 76 % 동안 "막힘" 으로 최소 속력.
+            %   G.avoid_fine = 1 이면 통로 중심선 경유점(avoid_path)을 목표로 줌 -> 직선이 트여 있으면 LOS 전속,
+            %   회피기는 실제로 막혔을 때만 끼어듦
+            if G.avoid_fine > 0.5
+                [chi, idx_c] = los(x_n, y_n, G.avoid_path, idx_c, G.Delta, G.R_los);
+                goal_x = G.avoid_path(idx_c + 1, 1);  goal_y = G.avoid_path(idx_c + 1, 2);
+            else
+                [chi, idx_c] = los(x_n, y_n, G.avoid_coarse, idx_c, G.Delta, G.R_los);
+                goal_x = G.avoid_coarse(idx_c + 1, 1);  goal_y = G.avoid_coarse(idx_c + 1, 2);
+            end
             if oa_ok > 0.5
-                chi = oa_chi;  U = min(G.U_avoid, max(oa_u, 0.3));
+                % 침로는 회피기, 속력은 바닥 G.U_oa_min (11-30: 벽 사이 통로에서 회피기 속력이 최소비 1.5x0.3 에
+                %   붙어 0.47 m/s 로 20 m 씩 기어서 Avoid 147 s. 통로 폭 8.1 m 라 직진 구간)
+                %   바닥을 늘 깔면 통로 끝 꺾는 자리에서 크게 돌다 서쪽 벽에 닿음 (11-30 시험: 접촉 1, 끼어서 타임아웃)
+                %   -> 바닥은 곧게 갈 때만: 회피 침로와 선수 차이가 G.oa_turn 이면 0, 꺾는 경유점 R_oa_slow 안이면 0
+                e_c = abs(atan2(sin(oa_chi - psi), cos(oa_chi - psi)));
+                d_w = sqrt((goal_x - x_n)^2 + (goal_y - y_n)^2);
+                f = max(0, 1 - e_c/G.oa_turn) * min(1, max(0, (d_w - G.R_oa_slow)/2));
+                chi = oa_chi;  U = min(G.U_avoid, max(oa_u, G.U_oa_min*f));
             end
         else
             % 회피기가 없으면 (오프라인판) 1단계 지그재그 경로

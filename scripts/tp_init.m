@@ -25,10 +25,15 @@ end
 setenv('ROS_DOMAIN_ID', dom);
 
 fprintf('\n[%s] 준비 1/2: ROS_DOMAIN_ID = %s, 토픽 확인\n', mdl, getenv('ROS_DOMAIN_ID'));
-tl = ros2('topic', 'list');
 need = {'/wamv/thrusters/bow/thrust', '/wamv/sensors/gps/gps/fix', ...
         '/wamv/sensors/position/ground_truth_odometry'};
-miss = need(~ismember(need, tl));
+for k = 1:10                     % DDS 탐색이 늦으면 한 번에 다 안 보임 (12-02 노드가 늘자 두 번 연속 놓침) -> 20 s 까지 다시 봄
+    tl = ros2('topic', 'list');
+    miss = need(~ismember(need, tl));
+    if isempty(miss), break, end
+    fprintf('     아직 안 보임: %s (%d/10)\n', strjoin(miss, ', '), k);
+    pause(2);
+end
 if ~isempty(miss)
     error('tp:topics', ['토픽이 안 보임: %s\n' ...
           '  - WSL 에서 bash run_all.sh 를 띄웠는가\n' ...

@@ -16,3 +16,5 @@ __pycache__/
 +bus_conv_fcns/
 # 오프라인 검증 그림 (tools/test_gate_corridor.py --png 가 다시 만듦)
 data/gate_frames/*_dbg.png
+.venv-stt/
+logs/voice/

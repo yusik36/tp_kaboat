@@ -22,6 +22,11 @@ function out = tp_gcs(v, t)
 %
 %   반환 (GCS 블록 출력, 태그 llm_cmd -> DockIn): [seq valid color shape ai_flags]
 %     ai_flags 비트 1 = F2 VLM (같은 값을 /tp/ai_flags 로 파이썬 노드에도 보냄, 노드 상태는 /tp/ai_status)
+%              비트 2 = F3 음성 켜짐 (tp_voice_node 가 STT 모델을 올림, 상태 /tp/voice_status)
+%              비트 3 = F3 음성 "정지" -> 제자리 유지 (build_mission VoiceHold). "재개" 나 음성 끔으로 풀림
+%   가산 F3 음성: [음성] 켬 -> [말하기] -> 마이크 3 s -> logs/voice/*.wav -> /tp/voice_wav -> STT -> /tp/voice_text
+%     -> tp_voice_intent (정지·재개는 규칙, 표식 변경은 F1 LLM) -> 실행. 못 알아들으면 아무것도 바꾸지 않음
+%     시험용: tp_gcs('wav', 'logs/voice/x.wav') 는 녹음 대신 그 파일을 보냄. 기록 logs/voice_log.jsonl
 %     seq 는 적용할 때마다 1 씩 늘고, valid = 1 이면 DockIn 이 setup 의 지정 표식 대신 color·shape 를 씀
 %
 %   출처: 강의 저장소 TP_manual/TP_gcs.m (지도·선체·기록·녹화). 조종 부분을 빼고 상태판과 지령 그래프를 넣음
@@ -42,6 +47,8 @@ if ischar(v) || isstring(v)
             out = result(G);
         case 'ui'                                % LLM 띠 버튼 (콜백)
             if ~isempty(G) && isvalid(G.fig), G = llm_ui(G, char(t)); end
+        case 'wav'                               % 가산 F3 시험: 녹음 대신 이 wav 를 STT 에 보냄
+            if ~isempty(G) && isvalid(G.fig), G = send_wav(G, char(t)); end
     end
     return
 end
@@ -117,12 +124,17 @@ G.order = base_or('mission', struct('text', ''));
 % 가산 AI 기능 켜기 (12-02 사용자 결정: 기본은 미션 모드, GCS 버튼으로 켤 때만 개입)
 %   G.flags 비트: 1 = F2 VLM 도킹 표식 판정. /tp/ai_flags 로 파이썬 노드에, GCS 블록 출력 5 번째로 Simulink 에 감
 G.flags = 0;  G.vlmSt = 0;  G.ros = [];
+G.voiceSt = 0;  G.vSeen = '';  G.vN = 0;  G.rec = [];
+G.root = fileparts(fileparts(mfilename('fullpath')));
 if contains(mdl, 'vrx')
     try
         G.ros.node = ros2node(sprintf('/tp_gcs_%d', randi(9999)));
         G.ros.pub  = ros2publisher(G.ros.node, '/tp/ai_flags', 'std_msgs/Int32');
         G.ros.sub  = ros2subscriber(G.ros.node, '/tp/ai_status', 'std_msgs/Int32');
         G.ros.msg  = ros2message(G.ros.pub);
+        G.ros.vpub = ros2publisher(G.ros.node, '/tp/voice_wav', 'std_msgs/String');
+        G.ros.vsub = ros2subscriber(G.ros.node, '/tp/voice_text', 'std_msgs/String');
+        G.ros.vst  = ros2subscriber(G.ros.node, '/tp/voice_status', 'std_msgs/Int32');
     catch e
         warning('tp:gcs', 'GCS ROS 연결 실패 (VLM 버튼 꺼둠): %s', e.message);
         G.ros = [];
@@ -204,9 +216,13 @@ f = {'FontName', 'Malgun Gothic', 'FontSize', 9, 'Units', 'normalized'};
 cb = @(a) @(~, ~) tp_gcs('ui', a);
 G.uiLive  = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.005 0.52 0.10 0.44], ...
                       'Value', G.live, 'Callback', cb('live'));
-G.uiVlm   = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.110 0.52 0.13 0.44], ...
+G.uiVlm   = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.110 0.52 0.115 0.44], ...
                       'Value', 0, 'Callback', cb('vlm'));
-G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.245 0.52 0.505 0.44], ...
+G.uiVoice = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.230 0.52 0.105 0.44], ...
+                      'Value', 0, 'Callback', cb('voice'));
+G.uiTalk  = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.340 0.52 0.075 0.44], ...
+                      'String', '말하기', 'Callback', cb('talk'));
+G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.420 0.52 0.330 0.44], ...
                       'HorizontalAlignment', 'left', 'String', '', 'Callback', cb('parse'));
 G.uiParse = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.755 0.52 0.115 0.44], ...
                       'String', 'LLM 해석', 'Callback', cb('parse'));
@@ -274,6 +290,37 @@ switch a
         else
             set(G.uiMsg, 'String', 'VLM 끔: OpenCV 판정으로 돌아감, VLM 은 메모리에서 내림');
         end
+    case 'voice'                                 % 가산 F3: 음성 지령 켜고 끔
+        if isempty(G.ros), return, end
+        on1 = get(G.uiVoice, 'Value');
+        G.flags = bitset(G.flags, 2, on1);
+        if on1
+            set(G.uiMsg, 'String', '음성 켬: [말하기] 를 누르고 3 s 안에 말함. "정지", "다시 출발", "파란 네모로 가" 등. 처음 STT 적재 수 초');
+        else
+            msg = '음성 끔: STT 모델을 내림';
+            if bitget(G.flags, 3), G.flags = bitset(G.flags, 3, 0); msg = [msg ', 정지를 풀고 임무 계속']; end
+            set(G.uiMsg, 'String', msg);
+        end
+        send_flags(G);
+    case 'talk'
+        if ~bitget(G.flags, 2), return, end
+        if G.voiceSt ~= 1, set(G.uiMsg, 'String', 'STT 가 아직 준비되지 않음 (적재 중이거나 없음)'); return, end
+        try
+            G.rec = audiorecorder(16000, 16, 1);
+            set(G.rec, 'StopFcn', @(~, ~) tp_gcs('ui', 'recdone'));
+            record(G.rec, 3);
+            set(G.uiMsg, 'String', '듣는 중 (3 s) ...');
+        catch e
+            set(G.uiMsg, 'String', ['마이크를 열 수 없음: ' e.message]);
+        end
+    case 'recdone'
+        if isempty(G.rec), return, end
+        y = getaudiodata(G.rec);  G.rec = [];
+        G.vN = G.vN + 1;
+        rel = sprintf('logs/voice/v%03d_%s.wav', G.vN, datestr(now, 'HHMMSS'));
+        if ~isfolder(fullfile(G.root, 'logs', 'voice')), mkdir(fullfile(G.root, 'logs', 'voice')); end
+        audiowrite(fullfile(G.root, rel), y, 16000);
+        G = send_wav(G, rel);
 end
 on = {'off', 'on'};
 set(G.uiLive, 'String', ['LLM ' ifelse(G.live, '켜짐', '꺼짐')], ...
@@ -284,6 +331,65 @@ vc = {[0.90 0.90 0.90], [0.75 0.95 0.75], [1.00 0.95 0.70], [1.00 0.80 0.80]};
 st = G.vlmSt;  if ~bitget(G.flags, 1), st = 0; elseif st == 0, st = 2; end
 set(G.uiVlm, 'String', vt{st + 1}, 'BackgroundColor', vc{st + 1}, 'Enable', on{~isempty(G.ros) + 1}, ...
     'TooltipString', '가산 F2: 도킹 표식 색·모양 VLM 판정 (가제보판만)');
+wt = {'음성 꺼짐', '음성 준비', '음성 적재 중', '음성 없음'};
+st = G.voiceSt;  if ~bitget(G.flags, 2), st = 0; elseif st == 0, st = 2; end
+lab = wt{st + 1};  bg = vc{st + 1};
+if bitget(G.flags, 3), lab = '정지 중'; bg = [1.00 0.55 0.55]; end
+set(G.uiVoice, 'String', lab, 'BackgroundColor', bg, 'Enable', on{~isempty(G.ros) + 1}, ...
+    'TooltipString', '가산 F3: 음성 지령 (정지=제자리 유지, 재개, 도킹 표식 변경)');
+set(G.uiTalk, 'Enable', on{(bitget(G.flags, 2) && st == 1) + 1});
+end
+
+function G = send_wav(G, rel)
+if isempty(G.ros), return, end
+m = ros2message(G.ros.vpub);  m.data = rel;
+send(G.ros.vpub, m);
+set(G.uiMsg, 'String', sprintf('받아 적는 중 ... (%s)', rel));
+end
+
+function G = voice_act(G, r)
+% STT 결과 -> 뜻 풀이 -> 실행. 못 알아들으면 아무것도 바꾸지 않음 (안전 동작)
+if ~bitget(G.flags, 2), return, end
+[it, info] = tp_voice_intent(r.text, r);
+act = 'none';
+switch it.kind
+    case 'hold'
+        G.flags = bitset(G.flags, 3, 1);  act = 'hold';
+        msg = sprintf('음성 "%s" -> 정지: 제자리 유지. 풀려면 "다시 출발"', r.text);
+    case 'resume'
+        if bitget(G.flags, 3)
+            G.flags = bitset(G.flags, 3, 0);  act = 'resume';
+            msg = sprintf('음성 "%s" -> 재개: 하던 임무를 이어서', r.text);
+        else
+            msg = sprintf('음성 "%s" -> 재개 (이미 진행 중, 바뀌는 것 없음)', r.text);
+        end
+    case 'target'
+        tg = G.target;
+        ci = find(strcmp(it.color, {'red','green','blue','yellow','orange'}));  if ~isempty(ci), tg(1) = ci; end
+        si = find(strcmp(it.shape, {'triangle','circle','square'}));             if ~isempty(si), tg(2) = si; end
+        if G.mode >= 4
+            msg = sprintf('음성 "%s" -> 표식 %s: 이미 베이를 고름, 반영하지 않음', r.text, target_name(G, tg));
+        elseif isequal(tg, G.target)
+            msg = sprintf('음성 "%s" -> 바뀌는 것 없음 (지금 %s)', r.text, G.dockTarget);
+        else
+            G.target = tg;  G.cmd = [G.cmd(1) + 1, 1, G.target];  G.dockTarget = target_name(G, tg);  act = 'target';
+            msg = sprintf('음성 "%s" -> 도킹 지정 표식 %s (#%d)', r.text, G.dockTarget, G.cmd(1));
+        end
+    otherwise
+        msg = sprintf('못 알아들음 (%s): 지령을 바꾸지 않음. 다시 말해 주세요  ["%s"]', it.why, r.text);
+end
+send_flags(G);
+set(G.uiMsg, 'String', msg);
+G = llm_ui(G, 'refresh');
+try
+    fid = fopen(fullfile(G.root, 'logs', 'voice_log.jsonl'), 'a', 'n', 'UTF-8');
+    fprintf(fid, '%s\n', jsonencode(struct('time', datestr(now, 'yyyy-mm-ddTHH:MM:SS'), 't_sim', G.tPrev, ...
+        'wav', r.wav, 'text', r.text, 'avg_logprob', r.avg_logprob, 'no_speech_prob', r.no_speech_prob, ...
+        'stt_s', r.dt, 'kind', it.kind, 'why', it.why, 'color', it.color, 'shape', it.shape, ...
+        'action', act, 'mode', G.mode, 'flags', G.flags, 'parse_s', info.latency)));
+    fclose(fid);
+catch
+end
 end
 
 function send_flags(G)
@@ -298,7 +404,18 @@ if isempty(G.ros), return, end
 send_flags(G);
 m = G.ros.sub.LatestMessage;
 st = 0;  if ~isempty(m), st = double(m.data); end
-if st ~= G.vlmSt, G.vlmSt = st; G = llm_ui(G, 'refresh'); end
+m = G.ros.vst.LatestMessage;
+vs = 0;  if ~isempty(m), vs = double(m.data); end
+if st ~= G.vlmSt || vs ~= G.voiceSt, G.vlmSt = st; G.voiceSt = vs; G = llm_ui(G, 'refresh'); end
+m = G.ros.vsub.LatestMessage;                    % 새 받아쓰기 결과
+if ~isempty(m) && ~strcmp(m.data, G.vSeen)
+    G.vSeen = m.data;
+    try
+        G = voice_act(G, jsondecode(m.data));
+    catch e
+        set(G.uiMsg, 'String', ['음성 처리 오류 (지령 안 바꿈): ' e.message]);
+    end
+end
 end
 
 function s = order_line(G)

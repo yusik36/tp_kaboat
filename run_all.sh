@@ -64,6 +64,13 @@ echo "탐색 부표 인지 시작 (/tp/buoys)"
 # 가산 F2: 색·모양 판정은 기본 OpenCV. GCS 의 VLM 버튼(/tp/ai_flags)으로 켬. TP_DOCK_CLS=vlm 이면 처음부터 켬(시험용)
 python3 "$HERE/ros2/tp_dock_node.py" --log "$HERE/logs" --classifier "${TP_DOCK_CLS:-opencv}" > "$HERE/logs/dock_node.log" 2>&1 &
 echo "도킹 표식 인지 시작 (/tp/placards)"
+# 가산 F3: 음성 지령 받아쓰기. .venv-stt(faster-whisper) 가 있을 때만. GCS [음성] 버튼을 켤 때만 모델을 올림
+if [ -x "$HERE/.venv-stt/bin/python" ]; then
+  "$HERE/.venv-stt/bin/python" "$HERE/ros2/tp_voice_node.py" --log "$HERE/logs" > "$HERE/logs/voice_node.log" 2>&1 &
+  echo "음성 받아쓰기 대기 (/tp/voice_wav -> /tp/voice_text)"
+else
+  echo "음성 받아쓰기 없음 (.venv-stt 없음, README 가산 F3 참고). 미션에는 영향 없음"
+fi
 
 # 장애물회피: 강의 W09 회피기를 그대로 씀 (실행 파일, 소스 없음).
 #   배의 .../scan 은 라이다 높이 수평 한 줄이라 낮은 차단벽(1.2 m)·돔(1.35 m) 위로 지나감 (11-26 실측 440 칸 중 16 칸)

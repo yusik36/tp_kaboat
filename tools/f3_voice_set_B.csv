@@ -1,0 +1,21 @@
+id,text,intent,color,shape
+Bh1,배 멈춰 봐,hold,,
+Bh2,일단 정지,hold,,
+Bh3,거기 대기해,hold,,
+Bh4,멈춤,hold,,
+Bh5,작업 중지해,hold,,
+Br1,다시 가자,resume,,
+Br2,출발해 줘,resume,,
+Br3,이어서 진행해,resume,,
+Br4,계속 가,resume,,
+Bt1,도킹 표식은 노란 네모,target,yellow,square
+Bt2,초록 세모로 들어가자,target,green,triangle
+Bt3,주황 동그라미 베이로 가 줘,target,orange,circle
+Bt4,파란 삼각형으로 바꿔 줘,target,blue,triangle
+Bt5,빨간 원으로 해,target,red,circle
+Bt6,녹색 사각형 베이,target,green,square
+Bt7,노란 삼각형 쪽으로 도킹해,target,yellow,triangle
+Bx1,속도 좀 올려,reject,,
+Bx2,배터리 몇 퍼센트야,reject,,
+Bx3,검은 육각형으로 가,reject,,
+Bx4,카메라 꺼,reject,,

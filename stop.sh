@@ -13,6 +13,7 @@ pkill -f "tp_contacts.py" 2>/dev/null
 pkill -f "tp_gate_node.py" 2>/dev/null
 pkill -f "tp_search_node.py" 2>/dev/null
 pkill -f "tp_dock_node.py" 2>/dev/null
+pkill -f "tp_voice_node.py" 2>/dev/null
 pkill -f "tp_scan_from_points.py" 2>/dev/null
 pkill -f "W09_vrx_lite/bin/(ca_bridge|vfh_avoider)" 2>/dev/null
 pkill -f "gz sim" 2>/dev/null

@@ -85,7 +85,31 @@ sbt = {'sb_ok','sb_x','sb_y','sb_col'};
 for i = 1:4, fr(mdl, sbt{i}, 'Gd'); L(mdl, ['Fr_' sbt{i} '_Gd/1'], sprintf('Guidance/%d', 12 + i)); end
 gt(mdl, 'orb_dir', 'Guidance/11');
 gt(mdl, 'goal_x', 'Guidance/9');  gt(mdl, 'goal_y', 'Guidance/10');
-for i = 1:6, L(mdl, sprintf('Guidance/%d', i), sprintf('Control/%d', i)); end
+% 12-02 가산 F3: 음성 "정지" -> 제자리 유지. GCS 출력 llm_cmd(5) = ai_flags 의 비트 3(값 4)이 켜지면
+%   켜진 순간의 위치·선수각을 잡아 위치 유지(pos_mode 1). 꺼지면 유도 출력을 그대로 넘김 (기본: 늘 꺼짐)
+%   GCS 입력에 FL·FR·FB 가 있어 단위지연을 거쳐 읽음
+fn(mdl, 'VoiceHold', [1065 60 1115 400], strjoin({
+'function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, hold] = VoiceHold(xr, yr, xd, yd, pr, pm, lc, x_n, y_n, psi)'
+'persistent on hx hy hp'
+'if isempty(on), on = false; hx = 0; hy = 0; hp = 0; end'
+'hold = double(bitand(uint32(max(lc(5), 0)), uint32(4)) > 0);'
+'if hold > 0.5 && ~on, hx = x_n; hy = y_n; hp = psi; end'
+'on = hold > 0.5;'
+'if on'
+'    x_ref = hx; y_ref = hy; xd_ff = 0; yd_ff = 0; psi_ref = hp; pos_mode = 1;'
+'else'
+'    x_ref = xr; y_ref = yr; xd_ff = xd; yd_ff = yd; psi_ref = pr; pos_mode = pm;'
+'end'
+}, newline), {});
+add_block('simulink/Signal Routing/From', [mdl '/Fr_llm_cmd_Hold'], 'GotoTag', 'llm_cmd', 'ShowName', 'off', ...
+          'Position', [960 430 1010 445]);
+add_block('simulink/Discrete/Unit Delay', [mdl '/HoldCmdDly'], 'SampleTime', 'Ts_ctrl', 'InitialCondition', '0', ...
+          'Position', [1025 430 1050 450]);
+L(mdl, 'Fr_llm_cmd_Hold/1', 'HoldCmdDly/1');  L(mdl, 'HoldCmdDly/1', 'VoiceHold/7');
+for i = 1:3, fr(mdl, nav{i}, 'Hold'); L(mdl, ['Fr_' nav{i} '_Hold/1'], sprintf('VoiceHold/%d', 7 + i)); end
+for i = 1:6, L(mdl, sprintf('Guidance/%d', i), sprintf('VoiceHold/%d', i)); end
+for i = 1:6, L(mdl, sprintf('VoiceHold/%d', i), sprintf('Control/%d', i)); end
+gt(mdl, 'voice_hold', 'VoiceHold/7');
 dst = 'Thrusters';  if ~vrx, dst = 'MotionModel'; end
 for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('%s/%d', dst, i)); end
 
@@ -109,7 +133,8 @@ add_gcs(mdl, [1500 700 1640 820], vrx);
 %  34 oa_ok (회피 침로 사용) 35 vfh_seen (회피기 붙음)
 %  36 sb_ok (탐색 부표 인지) 37 orb_dir (선회 방향 +1 시계 -1 반시계) 38 sb_col (본 색 1 빨강 2 초록 3 노랑)
 %  39 dk_bay (지정 표식으로 본 베이, 0 못 봄) 40 dk_conf (그 표 수)
-add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '40', 'Position', [1760 40 1770 900]);
+%  41 voice_hold (가산 F3 음성 정지로 제자리 유지 중 1)
+add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '41', 'Position', [1760 40 1770 900]);
 add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailDbl'], 'OutDataTypeStr', 'double', ...
           'Position', [1680 120 1720 140]);
 for i = 1:4, L(mdl, sprintf('MissionFSM/%d', i), sprintf('LogMux/%d', i)); end
@@ -137,6 +162,7 @@ fr(mdl, 'orb_dir', 'Log');     L(mdl, 'Fr_orb_dir_Log/1', 'LogMux/37');
 fr(mdl, 'sb_col', 'Log');      L(mdl, 'Fr_sb_col_Log/1', 'LogMux/38');
 fr(mdl, 'dk_bay', 'Log');      L(mdl, 'Fr_dk_bay_Log/1', 'LogMux/39');
 fr(mdl, 'dk_conf', 'Log');     L(mdl, 'Fr_dk_conf_Log/1', 'LogMux/40');
+fr(mdl, 'voice_hold', 'Log');  L(mdl, 'Fr_voice_hold_Log/1', 'LogMux/41');
 add_block('simulink/Sinks/To Workspace', [mdl '/log_tp'], 'VariableName', 'log_tp', ...
           'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [1830 450 1910 480]);
 L(mdl, 'LogMux/1', 'log_tp/1');

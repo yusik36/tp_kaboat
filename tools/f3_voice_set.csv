@@ -1,0 +1,21 @@
+id,text,intent,color,shape
+h1,정지해,hold,,
+h2,거기서 멈춰,hold,,
+h3,임무 중단해,hold,,
+h4,잠깐 기다려,hold,,
+h5,스톱,hold,,
+r1,다시 출발해,resume,,
+r2,계속 진행해,resume,,
+r3,임무 재개,resume,,
+r4,다시 시작해,resume,,
+t1,도킹은 파란 네모로 가,target,blue,square
+t2,빨간 세모 베이로 바꿔,target,red,triangle
+t3,초록 동그라미로 해 줘,target,green,circle
+t4,노란 원 베이로 가,target,yellow,circle
+t5,주황색 삼각형으로 변경,target,orange,triangle
+t6,목표를 파란 원으로 바꿔,target,blue,circle
+t7,빨간 사각형 베이로 들어가,target,red,square
+x1,오늘 날씨 어때,reject,,
+x2,PID 게인 올려,reject,,
+x3,보라색 별 모양으로 가,reject,,
+x4,왼쪽으로 십 미터 가,reject,,

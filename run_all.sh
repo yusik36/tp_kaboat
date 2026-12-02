@@ -61,7 +61,7 @@ python3 "$HERE/ros2/tp_search_node.py" --log "$HERE/logs" > "$HERE/logs/search_n
 echo "탐색 부표 인지 시작 (/tp/buoys)"
 
 # 인지: 도킹 표식 색·모양 (/tp/placards, logs/dock_node.csv). 어느 베이인지는 Simulink DockIn (지정값 setup.m)
-# 가산 F2: TP_DOCK_CLS=vlm bash run_all.sh 면 색·모양을 VLM(로컬 Ollama)이 판정. 기본 opencv
+# 가산 F2: 색·모양 판정은 기본 OpenCV. GCS 의 VLM 버튼(/tp/ai_flags)으로 켬. TP_DOCK_CLS=vlm 이면 처음부터 켬(시험용)
 python3 "$HERE/ros2/tp_dock_node.py" --log "$HERE/logs" --classifier "${TP_DOCK_CLS:-opencv}" > "$HERE/logs/dock_node.log" 2>&1 &
 echo "도킹 표식 인지 시작 (/tp/placards)"
 

@@ -24,13 +24,14 @@ p.addParameter('url',     'http://localhost:11434');
 p.addParameter('timeout', 10);
 p.addParameter('warmup',  false);
 p.addParameter('log',     true);
+p.addParameter('keep_alive', '60m');  % 모델을 메모리에 남겨 둘 시간. '0' = 답한 뒤 바로 내림 (12-02 메모리 부족 대책)
 p.parse(varargin{:});
 o = p.Results;
 
 if o.warmup
     try
         webwrite([o.url '/api/generate'], jsonencode(struct('model', o.model, 'prompt', 'hi', ...
-            'stream', false, 'keep_alive', '60m')), weboptions('MediaType', 'application/json', 'Timeout', 120));
+            'stream', false, 'keep_alive', o.keep_alive)), weboptions('MediaType', 'application/json', 'Timeout', 120));
         cmd = true;
     catch
         cmd = false;
@@ -109,7 +110,7 @@ schema = struct('type', 'object', ...
         'dock_shape', struct('type', 'string', 'enum', {{'triangle','circle','square','keep'}})), ...
     'required', {{'valid','start_seg','dock_color','dock_shape'}});
 
-req = struct('model', o.model, 'stream', false, 'keep_alive', '60m', 'format', schema, ...
+req = struct('model', o.model, 'stream', false, 'keep_alive', o.keep_alive, 'format', schema, ...
     'options', struct('temperature', 0), ...
     'messages', {{struct('role', 'system', 'content', sys), struct('role', 'user', 'content', char(text))}});
 

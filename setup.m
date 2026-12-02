@@ -167,10 +167,11 @@ G.R_pt = 1.0;  G.R_pt_go = 1.5;                       % 도착 판정 반경 (�
 dock_target = {'green', 'circle'};
 %  가산 F1 (12-02): 출발 전 자연어 임무 지시. mission_order.txt 가 비어 있으면 위 값 그대로
 %  LLM(로컬 Ollama)이 없으면 규칙 파서로 읽음. 주행 중 지시는 GCS 의 LLM 띠
-mission = tp_mission_order(fullfile(root, 'mission_order.txt'), dock_target);
+llm_live = false;    % GCS 주행 중 LLM 지시를 켠 채 시작할지 (채점 주행은 false: 주행 중 수동 개입은 실격 조항). GCS 버튼으로도 켜고 끔
+                     % false 면 지시를 읽은 뒤 LLM 을 메모리에서 내림. 주행 중 지시를 쓸 거면 true 로 두고 setup
+mission = tp_mission_order(fullfile(root, 'mission_order.txt'), dock_target, llm_live);
 dock_target = mission.dock_target;
 if mission.start_seg >= 0 && ~(exist('Start_seg_keep', 'var') && Start_seg_keep), Start_seg = mission.start_seg; end
-llm_live = false;    % GCS 주행 중 LLM 지시를 켠 채 시작할지 (채점 주행은 false: 주행 중 수동 개입은 실격 조항). GCS 버튼으로도 켜고 끔
 G.dock_color = find(strcmp(dock_target{1}, {'red','green','blue','yellow','orange'}));
 G.dock_shape = find(strcmp(dock_target{2}, {'triangle','circle','square'}));
 assert(~isempty(G.dock_color) && ~isempty(G.dock_shape), 'dock_target 철자 확인: %s %s', dock_target{:});

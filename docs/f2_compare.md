@@ -91,3 +91,19 @@
 | B2 | s_red | red | O red | O red |
 | B1 | s_ylw | yellow | O yellow | O yellow |
 | B2 | s_ylw | yellow | O yellow | O yellow |
+
+## 가제보 전 구간 (12-02, GCS VLM 버튼)
+
+기본은 OpenCV 판정이고, GCS 띠의 [VLM] 버튼을 누를 때만 VLM이 색·모양을 판정함 (`/tp/ai_flags` bit0, 노드 상태는 `/tp/ai_status`).
+이번 주행은 GateRun 중 t = 1.1 s에 버튼을 눌렀음.
+
+| 항목 | 결과 |
+|---|---|
+| VLM 적재 | 버튼 후 7.4 s (num_ctx 2048, GPU) |
+| VLM 호출 | 253회 (`docs/vlm_node_log_2026-12-02.jsonl`) |
+| 판 라벨 출처 | VLM 1048 / OpenCV 3176 (판정이 없거나 3 s 넘게 묵은 판은 OpenCV로 메움) |
+| 결정 베이 | 2 (지정 초록 원, 정답) |
+| 전 구간 | seg 0->7 완주, fail 0, 소요 423.4 s, 접촉 0 |
+
+멀리서 찍힌 작은 판은 VLM도 틀린 라벨(주황 세모, 빨강 원 등)을 냈지만, DockIn 표결이 10표를 넘어야 베이를 정하므로 결정은 맞았음.
+가제보 + MATLAB + VLM을 같이 띄우면 31 GB PC에서 메모리가 빠듯함 (두 번 중단됨). VLM을 끄면 모델을 메모리에서 내림.

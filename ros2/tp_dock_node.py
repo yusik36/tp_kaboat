@@ -3,10 +3,15 @@
 #
 #   python3 ros2/tp_dock_node.py [--log logs] [--classifier opencv|vlm]
 #
-#   --classifier vlm (가산 F2, 12-02): 판 위치는 OpenCV 흰 판 찾기 그대로, 색·모양은 VLM(로컬 Ollama qwen2.5vl:7b)이 판정
-#     VLM 은 판 하나에 0.2~0.7 s 라 따로 도는 스레드가 가장 최근 영상의 판들을 차례로 묻고, 결과를 방위로 이어 붙임
-#     VLM 판정이 아직 없는 판은 내보내지 않음 (OpenCV 판정을 섞지 않음). 판정 3 s 넘게 묵으면 버림
-#     Ollama 가 없으면 경고하고 opencv 로 돎 (채점자 PC 재현용). 호출은 logs/vlm_node_log.jsonl
+#   가산 F2 VLM 판정 (12-02, 사용자 결정: 기본은 OpenCV, GCS 버튼으로 켤 때만 VLM)
+#     /tp/ai_flags (std_msgs/Int32, GCS 가 냄) bit0 = 1 이면 색·모양을 VLM(로컬 Ollama qwen2.5vl:7b)이 판정
+#     판 위치는 늘 OpenCV 흰 판 찾기. VLM 은 판 하나에 0.2~0.7 s 라 따로 도는 스레드가 가장 최근 영상의 판들을 묻고
+#     결과를 방위(4° 안)로 이어 붙임. VLM 판정이 아직 없는 판(켠 직후 모델 적재 약 50 s 동안 등)은 OpenCV 판정으로 메움
+#     -> logs/dock_node.csv 에 판마다 src v(VLM)/o(OpenCV). 판정이 3 s 넘게 묵으면 버림
+#     끄면 VLM 을 메모리에서 내림 (가제보 + MATLAB + VLM 이 겹치면 PC 메모리가 모자람, 12-02)
+#     --classifier vlm 은 GCS 없이 처음부터 켬 (시험용)
+#   내는 것 (추가)  /tp/ai_status  std_msgs/Int32, 1 Hz   0 꺼짐 / 1 VLM 판정 중 / 2 켰지만 아직 판정 없음(모델 적재 등) / 3 Ollama 없음
+#   호출 로그: logs/vlm_node_log.jsonl
 #
 #   받는 것   전방 카메라 영상·camera_info, TF(카메라 장착 자세)
 #   내는 것   /tp/placards  std_msgs/Float64MultiArray, 10 Hz 고정
@@ -28,7 +33,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Image, CameraInfo
-from std_msgs.msg import Float64MultiArray
+from std_msgs.msg import Float64MultiArray, Int32
 from cv_bridge import CvBridge
 import tf2_ros
 
@@ -64,25 +69,64 @@ class DockNode(Node):
             os.makedirs(a.log, exist_ok=True)
             f = open(os.path.join(a.log, 'dock_node.csv'), 'w', newline='')
             self.csv = (f, csv.writer(f))
-            self.csv[1].writerow(['t', 'n', 'placards', 'dt_proc'])
-        self.cls = a.classifier
-        self.vlm_lab = []            # [(t, bearing_deg, color, shape)]
-        self.vlm_job = None          # (bgr, det) 가장 최근 것만
+            self.csv[1].writerow(['t', 'n', 'placards (색 모양 방위 점수 src: o OpenCV / v VLM)', 'dt_proc'])
+        self.vlm_on = a.classifier == 'vlm'   # GCS /tp/ai_flags bit0 로 바뀜
+        self.vlm = None
+        self.vlm_ok = None                    # None 아직 모름 / True Ollama 있음 / False 없음
+        self.vlm_lab = []                     # [(t, bearing_deg, color, shape)]
+        self.vlm_job = None                   # (bgr, det) 가장 최근 것만
         self.lock = threading.Lock()
-        if self.cls == 'vlm':
-            from vlm_placard import VLM
-            log = open(os.path.join(a.log or '.', 'vlm_node_log.jsonl'), 'a', encoding='utf-8')
-            self.vlm = VLM(log=log)
-            if self.vlm.up():
-                threading.Thread(target=self.vlm_loop, daemon=True).start()
-            else:
-                self.get_logger().warning('Ollama(localhost:11434) 연결 안 됨 -> opencv 판정으로 돎')
-                self.cls = 'opencv'
-        self.get_logger().info('tp_dock 시작: %s -> /tp/placards (판정 %s)' % (a.image, self.cls))
+        self.logdir = a.log or '.'
+        self.create_subscription(Int32, '/tp/ai_flags', self.on_flags, 10)
+        self.pub_st = self.create_publisher(Int32, '/tp/ai_status', 10)
+        self.create_timer(1.0, self.on_status)
+        threading.Thread(target=self.vlm_loop, daemon=True).start()
+        self.get_logger().info('tp_dock 시작: %s -> /tp/placards (VLM %s)' % (a.image, '켬' if self.vlm_on else '꺼짐'))
+
+    def on_flags(self, m):
+        on = bool(m.data & 1)
+        if on != self.vlm_on:
+            self.vlm_on = on
+            self.get_logger().info('VLM 판정 %s (GCS)' % ('켬' if on else '끔'))
+
+    def on_status(self):
+        if not self.vlm_on:
+            st = 0
+        elif self.vlm_ok is False:
+            st = 3
+        else:
+            with self.lock:
+                fresh = any(time.monotonic() - l[0] < VLM_MAX_AGE for l in self.vlm_lab)
+            st = 1 if fresh else 2
+        self.pub_st.publish(Int32(data=st))
 
     def vlm_loop(self):
-        from vlm_placard import crop
+        from vlm_placard import VLM, crop
+        loaded = False
         while rclpy.ok():
+            if not self.vlm_on:
+                if loaded:                       # 끄면 메모리에서 내림
+                    self.vlm.unload()
+                    loaded = False
+                with self.lock:
+                    self.vlm_lab, self.vlm_job = [], None
+                time.sleep(0.2)
+                continue
+            if self.vlm is None:
+                log = open(os.path.join(self.logdir, 'vlm_node_log.jsonl'), 'a', encoding='utf-8')
+                self.vlm = VLM(log=log, timeout=120)
+            if not self.vlm_ok:
+                self.vlm_ok = self.vlm.up()
+                if not self.vlm_ok:
+                    self.get_logger().warning('Ollama(localhost:11434) 연결 안 됨 -> OpenCV 판정 그대로',
+                                              throttle_duration_sec=10.0)
+                    time.sleep(2.0)
+                    continue
+            if not loaded:                       # 켜자마자 모델을 올려 둠 -> 도킹 전에 VLM 판정이 준비되게
+                t0 = time.monotonic()
+                loaded = self.vlm.warm()
+                self.get_logger().info('VLM 적재 %s (%.1f s)' % ('끝' if loaded else '실패', time.monotonic() - t0))
+                continue
             with self.lock:
                 job, self.vlm_job = self.vlm_job, None
             if job is None:
@@ -93,26 +137,29 @@ class DockNode(Node):
             for d in det:
                 try:
                     c, s, dt = self.vlm.classify(crop(bgr, d['plate']['quad']), 'node %+.1f' % d['bearing_deg'])
-                except Exception as e:  # noqa: BLE001  VLM 이 죽어도 노드는 계속 (그 판은 안 냄)
+                    loaded = True
+                except Exception as e:  # noqa: BLE001  VLM 이 죽어도 노드는 계속 (그 판은 OpenCV 판정)
                     self.get_logger().warning('VLM 실패: %s' % e, throttle_duration_sec=5.0)
                     continue
                 if c is not None:
                     labs.append((time.monotonic(), d['bearing_deg'], c, s))
             with self.lock:
-                self.vlm_lab = labs
+                if self.vlm_on:
+                    self.vlm_lab = labs
 
     def relabel(self, det):
-        """OpenCV 가 찾은 판에 VLM 판정을 방위로 붙임. 판정 없는 판은 뺌"""
+        """OpenCV 가 찾은 판에 VLM 판정을 방위로 붙임. 판정 없는 판은 OpenCV 판정 그대로 (src 로 구분)"""
         now = time.monotonic()
         with self.lock:
             labs = [l for l in self.vlm_lab if now - l[0] < VLM_MAX_AGE]
         out = []
         for d in det:
             m = [l for l in labs if abs(l[1] - d['bearing_deg']) < VLM_MATCH_DEG]
-            if not m:
-                continue
-            l = min(m, key=lambda l: abs(l[1] - d['bearing_deg']))
-            d = dict(d, color=l[2], shape=l[3], shape_score=1.0)
+            if m:
+                l = min(m, key=lambda l: abs(l[1] - d['bearing_deg']))
+                d = dict(d, color=l[2], shape=l[3], shape_score=1.0, src='v')
+            else:
+                d = dict(d, src='o')
             out.append(d)
         return out
 
@@ -135,14 +182,14 @@ class DockNode(Node):
         t0 = time.monotonic()
         bgr = self.br.imgmsg_to_cv2(self.img, desired_encoding='bgr8')
         self.det = pc.detect(bgr, self.K, self.T_bc)
-        if self.cls == 'vlm':
+        if self.vlm_on:
             with self.lock:
                 self.vlm_job = (bgr, list(self.det))
             self.det = self.relabel(self.det)
         self.proc_t = time.monotonic()
         if self.csv:
-            s = ' | '.join('%s %s %+.1f %.2f' % (d['color'], d['shape'], d['bearing_deg'], d['shape_score'])
-                           for d in self.det)
+            s = ' | '.join('%s %s %+.1f %.2f %s' % (d['color'], d['shape'], d['bearing_deg'], d['shape_score'],
+                                                    d.get('src', 'o')) for d in self.det)
             self.csv[1].writerow(['%.3f' % self.proc_t, len(self.det), s, '%.3f' % (self.proc_t - t0)])
             self.csv[0].flush()
 
@@ -169,7 +216,7 @@ def main():
     ap.add_argument('--image', default='/wamv/sensors/cameras/front_camera_sensor/image_raw')
     ap.add_argument('--info', default='/wamv/sensors/cameras/front_camera_sensor/camera_info')
     ap.add_argument('--log', default=None, help='dock_node.csv 를 쓸 폴더')
-    ap.add_argument('--classifier', default='opencv', choices=['opencv', 'vlm'], help='색·모양 판정 (가산 F2)')
+    ap.add_argument('--classifier', default='opencv', choices=['opencv', 'vlm'], help='처음 판정 방식 (가산 F2). 주행 중에는 GCS /tp/ai_flags 가 바꿈')
     a = ap.parse_args()
     rclpy.init()
     node = DockNode(a)

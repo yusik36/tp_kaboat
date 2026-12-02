@@ -26,9 +26,9 @@ em.Script = strjoin({
 'function c = GcsFcn(v, t)'
 '%#codegen'
 '% 그림은 코드 생성 대상이 아니므로 extrinsic 으로 tp_gcs 를 부름 (강의 TP_manual GcsFcn 과 같은 방식)'
-'% 반환 c = [seq valid color shape]: 가산 F1 LLM 띠의 도킹 표식 지시 (꺼져 있으면 0 0 0 0)'
+'% 반환 c = [seq valid color shape ai_flags]: 가산 F1 LLM 띠의 도킹 표식 지시 + GCS 에서 켠 가산 기능 비트'
 'coder.extrinsic(''tp_gcs'');'
-'c = zeros(1, 4);'
+'c = zeros(1, 5);'
 'c = tp_gcs(v, t);'
 }, newline);
 em.ChartUpdate = 'DISCRETE';  em.SampleTime = 'Ts_ctrl';

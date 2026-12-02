@@ -20,7 +20,8 @@ function out = tp_gcs(v, t)
 %     켜면 자연어 지시 -> LLM 해석 -> 운용자가 결과를 보고 [적용]. 바꿀 수 있는 것은 도킹 지정 표식뿐이고
 %     베이를 고른 뒤에는 반영되지 않음. 채점 주행에서는 꺼 둠 (주행 중 수동 개입은 실격 조항)
 %
-%   반환 (GCS 블록 출력, 태그 llm_cmd -> DockIn): [seq valid color shape]
+%   반환 (GCS 블록 출력, 태그 llm_cmd -> DockIn): [seq valid color shape ai_flags]
+%     ai_flags 비트 1 = F2 VLM (같은 값을 /tp/ai_flags 로 파이썬 노드에도 보냄, 노드 상태는 /tp/ai_status)
 %     seq 는 적용할 때마다 1 씩 늘고, valid = 1 이면 DockIn 이 setup 의 지정 표식 대신 color·shape 를 씀
 %
 %   출처: 강의 저장소 TP_manual/TP_gcs.m (지도·선체·기록·녹화). 조종 부분을 빼고 상태판과 지령 그래프를 넣음
@@ -45,9 +46,9 @@ if ischar(v) || isstring(v)
     return
 end
 
-out = zeros(1, 4);
+out = zeros(1, 5);
 if isempty(G) || ~isvalid(G.fig), return; end    % init 하지 않은 실행(오프라인 일괄 등)은 그리지 않음
-out = G.cmd;
+out = [G.cmd G.flags];
 v = double(v(:)).';
 if v(20) < 0.5, return; end                      % 첫 메시지 전
 G.mode = round(v(16));
@@ -70,6 +71,7 @@ if v(15) >= 7 && isnan(G.tEnd), G.tEnd = t; end
 
 if t - G.tDraw < G.every, return; end
 G.tDraw = t;
+G = poll_ai(G);
 draw(G, v, t);
 drawnow limitrate
 
@@ -112,6 +114,20 @@ G.cmd = zeros(1, 4);                  % [seq valid color shape] -> DockIn
 G.live = logical(base_or('llm_live', false));
 G.pending = [];  G.mode = 0;
 G.order = base_or('mission', struct('text', ''));
+% 가산 AI 기능 켜기 (12-02 사용자 결정: 기본은 미션 모드, GCS 버튼으로 켤 때만 개입)
+%   G.flags 비트: 1 = F2 VLM 도킹 표식 판정. /tp/ai_flags 로 파이썬 노드에, GCS 블록 출력 5 번째로 Simulink 에 감
+G.flags = 0;  G.vlmSt = 0;  G.ros = [];
+if contains(mdl, 'vrx')
+    try
+        G.ros.node = ros2node(sprintf('/tp_gcs_%d', randi(9999)));
+        G.ros.pub  = ros2publisher(G.ros.node, '/tp/ai_flags', 'std_msgs/Int32');
+        G.ros.sub  = ros2subscriber(G.ros.node, '/tp/ai_status', 'std_msgs/Int32');
+        G.ros.msg  = ros2message(G.ros.pub);
+    catch e
+        warning('tp:gcs', 'GCS ROS 연결 실패 (VLM 버튼 꺼둠): %s', e.message);
+        G.ros = [];
+    end
+end
 
 delete(findall(0, 'Type', 'figure', 'Tag', 'tp_gcs'));
 scr = get(0, 'ScreenSize');
@@ -186,9 +202,11 @@ P = uipanel(G.fig, 'Units', 'normalized', 'Position', [0.015 0.197 0.505 0.072],
             'BackgroundColor', [0.96 0.96 0.93], 'BorderType', 'line', 'HighlightColor', [0.6 0.6 0.5]);
 f = {'FontName', 'Malgun Gothic', 'FontSize', 9, 'Units', 'normalized'};
 cb = @(a) @(~, ~) tp_gcs('ui', a);
-G.uiLive  = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.005 0.52 0.12 0.44], ...
+G.uiLive  = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.005 0.52 0.10 0.44], ...
                       'Value', G.live, 'Callback', cb('live'));
-G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.130 0.52 0.62 0.44], ...
+G.uiVlm   = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.110 0.52 0.13 0.44], ...
+                      'Value', 0, 'Callback', cb('vlm'));
+G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.245 0.52 0.505 0.44], ...
                       'HorizontalAlignment', 'left', 'String', '', 'Callback', cb('parse'));
 G.uiParse = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.755 0.52 0.115 0.44], ...
                       'String', 'LLM 해석', 'Callback', cb('parse'));
@@ -247,11 +265,40 @@ switch a
         G.cmd = [G.cmd(1) + 1, 1, G.target];
         G.dockTarget = target_name(G, G.target);
         set(G.uiMsg, 'String', sprintf('적용 #%d: 도킹 지정 표식 %s (DockIn 표를 지우고 다시 셈)', G.cmd(1), G.dockTarget));
+    case 'vlm'                                   % 가산 F2: 도킹 표식 색·모양을 VLM 이 판정 (판 위치는 OpenCV 그대로)
+        if isempty(G.ros), return, end
+        G.flags = bitset(G.flags, 1, get(G.uiVlm, 'Value'));
+        send_flags(G);
+        if bitget(G.flags, 1)
+            set(G.uiMsg, 'String', 'VLM 켬: 도킹 표식 색·모양을 VLM 이 판정. 모델 적재(처음 약 50 s) 동안은 OpenCV 판정으로 메움');
+        else
+            set(G.uiMsg, 'String', 'VLM 끔: OpenCV 판정으로 돌아감, VLM 은 메모리에서 내림');
+        end
 end
 on = {'off', 'on'};
 set(G.uiLive, 'String', ['LLM ' ifelse(G.live, '켜짐', '꺼짐')], ...
     'BackgroundColor', ifelse(G.live, [0.75 0.95 0.75], [0.90 0.90 0.90]));
 set([G.uiEdit G.uiParse G.uiApply], 'Enable', on{G.live + 1});
+vt = {'VLM 꺼짐', 'VLM 판정 중', 'VLM 적재 중', 'VLM 없음'};
+vc = {[0.90 0.90 0.90], [0.75 0.95 0.75], [1.00 0.95 0.70], [1.00 0.80 0.80]};
+st = G.vlmSt;  if ~bitget(G.flags, 1), st = 0; elseif st == 0, st = 2; end
+set(G.uiVlm, 'String', vt{st + 1}, 'BackgroundColor', vc{st + 1}, 'Enable', on{~isempty(G.ros) + 1}, ...
+    'TooltipString', '가산 F2: 도킹 표식 색·모양 VLM 판정 (가제보판만)');
+end
+
+function send_flags(G)
+if isempty(G.ros), return, end
+G.ros.msg.data = int32(G.flags);
+send(G.ros.pub, G.ros.msg);
+end
+
+function G = poll_ai(G)
+% 그릴 때마다(0.5 s): 플래그를 다시 보냄(노드가 나중에 떠도 맞춰짐), 노드 상태를 받아 버튼에 표시
+if isempty(G.ros), return, end
+send_flags(G);
+m = G.ros.sub.LatestMessage;
+st = 0;  if ~isempty(m), st = double(m.data); end
+if st ~= G.vlmSt, G.vlmSt = st; G = llm_ui(G, 'refresh'); end
 end
 
 function s = order_line(G)
@@ -329,7 +376,8 @@ if md == 9 || md == 10
     ds = '우현 선회(시계)';  if v(24) < 0, ds = '좌현 선회(반시계)'; end
     ex = sprintf('탐색: 카메라가 본 색 %s → %s,  돈 각 %.0f° / 360°', cs, ds, max(v(25), 0));
 elseif md >= 2 && md <= 8
-    ex = sprintf('도킹: 지정 표식 %s,  표 %d (10 이상이면 베이 결정)', G.dockTarget, round(v(26)));
+    js = 'OpenCV';  if bitget(G.flags, 1), js = 'VLM'; end
+    ex = sprintf('도킹: 지정 표식 %s,  표 %d (10 이상이면 베이 결정),  판정 %s', G.dockTarget, round(v(26)), js);
 end
 set(G.txtMode, 'String', sprintf('구간 %d  %s  ·  %s', seg, G.segName{min(max(seg, 0), 7) + 1}, nm));
 fb = bitand(uint16(v(19)), uint16([1 2 4 8 16 32]));

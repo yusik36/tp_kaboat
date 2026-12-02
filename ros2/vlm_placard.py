@@ -55,7 +55,7 @@ class VLM:
     def ask(self, img, prompt, schema, tag=''):
         ok, png = cv2.imencode('.png', img)
         req = {'model': self.model, 'stream': False, 'keep_alive': '30m', 'format': schema,
-               'options': {'temperature': 0},
+               'options': {'temperature': 0, 'num_ctx': 2048},   # 판 그림 하나면 충분. KV 캐시 메모리를 줄임 (12-02)
                'messages': [{'role': 'user', 'content': prompt, 'images': [base64.b64encode(png).decode()]}]}
         t0 = time.time()
         r = urllib.request.urlopen(urllib.request.Request(self.url + '/api/chat', json.dumps(req).encode(),
@@ -72,6 +72,24 @@ class VLM:
                                        'raw': raw, 'latency_s': round(dt, 3)}, ensure_ascii=False) + '\n')
             self.log.flush()
         return ans, dt
+
+    def warm(self):
+        """모델을 미리 올림 (처음 적재 수십 초). 판정은 하지 않음"""
+        import numpy as np
+        try:
+            self.ask(np.zeros((32, 32, 3), np.uint8), P_CROP, S_CROP, 'warmup')
+            return True
+        except Exception:
+            return False
+
+    def unload(self):
+        """모델을 메모리에서 내림 (keep_alive 0)"""
+        try:
+            urllib.request.urlopen(urllib.request.Request(
+                self.url + '/api/generate', json.dumps({'model': self.model, 'keep_alive': 0}).encode(),
+                {'Content-Type': 'application/json'}), timeout=10).read()
+        except Exception:
+            pass
 
     def classify(self, crop_img, tag='placard'):
         """-> (color, shape, 걸린 시간). 형식 밖이면 (None, None, dt)"""

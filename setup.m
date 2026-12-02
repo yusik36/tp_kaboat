@@ -165,6 +165,12 @@ G.R_pt = 1.0;  G.R_pt_go = 1.5;                       % 도착 판정 반경 (�
 %% 도킹 지정 표식 (2d, 11-30 사용자 결정: 시작 파라미터로 받음. 현장에서 지정되면 Run 전에 이 줄만 바꿈)
 %   색: red green blue yellow orange / 모양: triangle circle square.  월드: 서 파랑 네모, 가운데 초록 원형, 동 빨강 삼각형
 dock_target = {'green', 'circle'};
+%  가산 F1 (12-02): 출발 전 자연어 임무 지시. mission_order.txt 가 비어 있으면 위 값 그대로
+%  LLM(로컬 Ollama)이 없으면 규칙 파서로 읽음. 주행 중 지시는 GCS 의 LLM 띠
+mission = tp_mission_order(fullfile(root, 'mission_order.txt'), dock_target);
+dock_target = mission.dock_target;
+if mission.start_seg >= 0 && ~(exist('Start_seg_keep', 'var') && Start_seg_keep), Start_seg = mission.start_seg; end
+llm_live = false;    % GCS 주행 중 LLM 지시를 켠 채 시작할지 (채점 주행은 false: 주행 중 수동 개입은 실격 조항). GCS 버튼으로도 켜고 끔
 G.dock_color = find(strcmp(dock_target{1}, {'red','green','blue','yellow','orange'}));
 G.dock_shape = find(strcmp(dock_target{2}, {'triangle','circle','square'}));
 assert(~isempty(G.dock_color) && ~isempty(G.dock_shape), 'dock_target 철자 확인: %s %s', dock_target{:});

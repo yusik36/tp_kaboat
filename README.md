@@ -36,6 +36,21 @@ setup
 > MATLAB 은 WSL 경로의 파일 변경을 감시하지 못함 ("변경 알림 핸들을 가져올 수 없습니다" 경고).
 > WSL 쪽에서 `.m` 파일을 고쳤으면 MATLAB 에서 `rehash` 를 한 번 침
 
+## 가산 F1: LLM 임무 지시 (선택)
+
+LLM 이 없어도 본 임무는 그대로 돎 (규칙 파서로 내려감). LLM 까지 보려면 로컬 모델을 한 번 깔아 둠
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh     # Windows 는 ollama.com 에서 설치 파일
+ollama pull qwen2.5:7b
+```
+
+- 출발 전 지시: `mission_order.txt` 에 자연어로 씀 (예: "도킹은 파란 네모 베이로 해 줘", "도킹부터 시작해").
+  `setup.m` 이 LLM 으로 읽어 도킹 지정 표식·시작 구간을 정함. 지시를 지우면 `setup.m` 의 `dock_target` 그대로
+- 주행 중 지시: GCS 지도 아래 LLM 띠. **기본은 꺼짐**(모니터링 전용). 버튼으로 켜고 지시 -> [LLM 해석] -> 결과 확인 -> [적용].
+  바꿀 수 있는 것은 도킹 지정 표식뿐이고 베이를 고른 뒤에는 반영 안 됨. 채점 주행에서는 꺼 둠 (주행 중 수동 개입은 실격 조항)
+- 프롬프트-출력 로그 `logs/llm_log.jsonl`, 비교표 `docs/f1_compare_B.md` (만드는 법 `f1_eval('B', 3)`)
+
 ## 환경변수
 
 | 이름 | 값 | 까닭 |

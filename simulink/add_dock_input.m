@@ -13,6 +13,8 @@ function ss = add_dock_input(m, pos, vrx)
 %        -> 대개 DockSelect 에 들어가자마자 결정되고 관측점으로 안 가도 됨
 %   mode 는 FSM 출력이라 단위지연 (대수 루프 방지, BuoyIn 의 k 와 같음)
 %
+%   12-02 가산 F1: 태그 llm_cmd (GCS LLM 띠) 가 valid 면 그 색·모양을 지정 표식으로 씀. 바뀌면 표를 지움
+%
 %   vrx = false (오프라인판) 이면 상수 0 -> Monitor 가 관측점에서 G.bay_fixed 로 내려감
 
 ss = [m '/DockIn'];
@@ -45,6 +47,11 @@ if vrx
     L(ss, 'SelPlac/1', 'Judge/2');
     for i = 1:3, L(ss, ['Fr_' fr{i} '/1'], sprintf('Judge/%d', 2 + i)); end
     L(ss, 'Fr_mode/1', 'ModeDly/1');  L(ss, 'ModeDly/1', 'Judge/6');
+    % 12-02 가산 F1: GCS LLM 띠의 지정 표식 [seq valid color shape]. GCS 입력에 dk_conf 가 있어 단위지연
+    add_block('simulink/Signal Routing/From', [ss '/Fr_llm_cmd'], 'GotoTag', 'llm_cmd', 'Position', [280 420 340 440]);
+    add_block('simulink/Discrete/Unit Delay', [ss '/CmdDly'], 'SampleTime', 'Ts_ctrl', 'InitialCondition', '0', ...
+              'Position', [370 420 400 440]);
+    L(ss, 'Fr_llm_cmd/1', 'CmdDly/1');  L(ss, 'CmdDly/1', 'Judge/7');
     src = @(i) sprintf('Judge/%d', i);
 else
     for i = 1:numel(tags)
@@ -64,20 +71,24 @@ end
 
 function c = judge_code()
 c = strjoin({
-'function [dk_bay, dk_conf] = Judge(is_new, d, x_n, y_n, psi, mode, G)'
+'function [dk_bay, dk_conf] = Judge(is_new, d, x_n, y_n, psi, mode, lc, G)'
 '%#codegen'
 '% d = [seq age n (color shape bearing score) x 3]  (ros2/tp_dock_node.py 머리말)'
-'persistent seq_prev votes'
-'if isempty(seq_prev), seq_prev = 0; votes = zeros(1, 3); end'
+'% lc = [seq valid color shape]  GCS LLM 띠 지시 (가산 F1). valid 면 setup 지정 표식 대신 씀'
+'persistent seq_prev votes lc_seq'
+'if isempty(seq_prev), seq_prev = 0; votes = zeros(1, 3); lc_seq = 0; end'
 'm = round(mode);'
 'if m <= 1, votes = zeros(1, 3); end                  % GateRun 전·중에는 쌓지 않음 (다시 시작하면 지움)'
+'col = G.dock_color;  shp = G.dock_shape;'
+'if lc(2) > 0.5 && lc(3) > 0.5 && lc(4) > 0.5, col = round(lc(3)); shp = round(lc(4)); end'
+'if lc(1) ~= lc_seq, lc_seq = lc(1); votes = zeros(1, 3); end   % 표식이 바뀌면 표를 지우고 다시 셈'
 'if is_new && numel(d) >= 15 && d(1) > seq_prev'
 '    seq_prev = d(1);'
 '    if (m == 2 || m == 3) && d(2) < 0.5'
 '        n = min(round(d(3)), 3);'
 '        for i = 1:n'
 '            j = 3 + 4*(i-1);'
-'            if round(d(j+1)) == G.dock_color && round(d(j+2)) == G.dock_shape'
+'            if round(d(j+1)) == col && round(d(j+2)) == shp'
 '                a = psi + d(j+3)*pi/180;'
 '                if cos(a) > 0.2'
 '                    t = (G.plate_xn - x_n)/cos(a);'

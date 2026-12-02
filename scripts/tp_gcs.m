@@ -16,6 +16,12 @@ function out = tp_gcs(v, t)
 %     D1 위성지도 위 실시간 항적  D2 선체 모양이 실제 선수각으로 돎  D3 지금 구간·동작 이름 (Stateflow 와 같은 이름)
 %     D4 psi_cmd vs psi   D5 u_cmd vs u   D6 v_cmd vs v   D7 x_cmd·y_cmd vs x·y  (주행 중 실시간)
 %   규정 4.2(12): GCS 는 모니터링 전용. 조종 버튼·키 입력을 두지 않음
+%     예외는 가산 F1 의 LLM 띠 하나 (12-02 사용자 결정). 버튼으로 끄면 입력이 막히고, 기본은 꺼짐(setup.m llm_live)
+%     켜면 자연어 지시 -> LLM 해석 -> 운용자가 결과를 보고 [적용]. 바꿀 수 있는 것은 도킹 지정 표식뿐이고
+%     베이를 고른 뒤에는 반영되지 않음. 채점 주행에서는 꺼 둠 (주행 중 수동 개입은 실격 조항)
+%
+%   반환 (GCS 블록 출력, 태그 llm_cmd -> DockIn): [seq valid color shape]
+%     seq 는 적용할 때마다 1 씩 늘고, valid = 1 이면 DockIn 이 setup 의 지정 표식 대신 color·shape 를 씀
 %
 %   출처: 강의 저장소 TP_manual/TP_gcs.m (지도·선체·기록·녹화). 조종 부분을 빼고 상태판과 지령 그래프를 넣음
 
@@ -33,14 +39,18 @@ if ischar(v) || isstring(v)
             if nargout, out = G.fig; end
         case 'result'
             out = result(G);
+        case 'ui'                                % LLM 띠 버튼 (콜백)
+            if ~isempty(G) && isvalid(G.fig), G = llm_ui(G, char(t)); end
     end
     return
 end
 
-if nargout, out = 1; end
+out = zeros(1, 4);
 if isempty(G) || ~isvalid(G.fig), return; end    % init 하지 않은 실행(오프라인 일괄 등)은 그리지 않음
+out = G.cmd;
 v = double(v(:)).';
 if v(20) < 0.5, return; end                      % 첫 메시지 전
+G.mode = round(v(16));
 
 G.n = G.n + 1;
 if G.n > size(G.D, 1), G.D(end + 5000, 1) = 0; end
@@ -91,12 +101,17 @@ G.segName  = {'Init','GateRun','HoldWP1','Dock','Search','HoldWP2','Avoid','Fini
 G.modeName = {'Init','GateFollow','Hold','DockSelect','DockApproach','DockAlign','DockCrab', ...
               'DockHold','DockExit','SearchGo','SearchOrbit','Hold','Avoid','Finish'};
 G.color = {'빨강','초록','노랑'};
-Gb = base_or('G', struct());          % setup.m 의 지정 도킹 표식 (dock_target)
-G.dockTarget = '?';
-if isfield(Gb, 'dock_color') && isfield(Gb, 'dock_shape')
-    cn = {'빨강','초록','파랑','노랑','주황'};  sn = {'삼각형','원','네모'};
-    G.dockTarget = [cn{min(max(Gb.dock_color, 1), 5)} ' ' sn{min(max(Gb.dock_shape, 1), 3)}];
-end
+Gb = base_or('G', struct());          % setup.m 의 지정 도킹 표식 (dock_target, 출발 전 지시가 반영된 값)
+G.cn = {'빨강','초록','파랑','노랑','주황'};  G.sn = {'삼각형','원','네모'};
+G.target = [0 0];
+if isfield(Gb, 'dock_color') && isfield(Gb, 'dock_shape'), G.target = [Gb.dock_color Gb.dock_shape]; end
+G.dockTarget = target_name(G, G.target);
+G.orderTarget = G.dockTarget;          % 출발 전 지시가 정한 표식 (주행 중 바꿔도 이 줄은 그대로)
+% 가산 F1: LLM 띠 상태
+G.cmd = zeros(1, 4);                  % [seq valid color shape] -> DockIn
+G.live = logical(base_or('llm_live', false));
+G.pending = [];  G.mode = 0;
+G.order = base_or('mission', struct('text', ''));
 
 delete(findall(0, 'Type', 'figure', 'Tag', 'tp_gcs'));
 scr = get(0, 'ScreenSize');
@@ -105,7 +120,7 @@ G.fig = figure('Name', 'tp_kaboat GCS (모니터링 전용)', 'NumberTitle', 'of
                'Color', 'w', 'Position', [scr(3) - w - 20, 60, w, h]);
 
 % --- 위성지도 ---------------------------------------------------------
-G.gx = geoaxes(G.fig, 'Position', [0.075 0.285 0.440 0.655]);
+G.gx = geoaxes(G.fig, 'Position', [0.075 0.315 0.440 0.630]);   % 12-02: 아래 LLM 띠 자리만큼 올림
 for b = {'satellite', 'topographic', 'streets-light', 'none'}
     try, geobasemap(G.gx, b{1}); drawnow; G.basemap = b{1}; break; catch, end
 end
@@ -159,13 +174,107 @@ legend(G.ax(4), {'x 북', 'x 지령', 'y 동', 'y 지령'}, 'Location', 'northwe
 set(G.ax(1), 'YLim', [-200 200], 'YTick', -180:90:180);
 
 % --- 임무 상태판 (조종 버튼 자리) ---------------------------------------
-axS = axes('Parent', G.fig, 'Position', [0.015 0.012 0.505 0.222], 'XLim', [0 1], 'YLim', [0 1], ...
+axS = axes('Parent', G.fig, 'Position', [0.015 0.012 0.505 0.180], 'XLim', [0 1], 'YLim', [0 1], ...
            'XTick', [], 'YTick', [], 'Box', 'on', 'Color', [0.97 0.98 1.00]);
-G.txtMode = text(axS, 0.02, 0.86, '대기', 'FontName', 'Malgun Gothic', 'FontSize', 20, ...
+G.txtMode = text(axS, 0.02, 0.87, '대기', 'FontName', 'Malgun Gothic', 'FontSize', 18, ...
                  'FontWeight', 'bold', 'Color', [0.20 0.10 0.60], 'Interpreter', 'none');
-G.txt = text(axS, 0.02, 0.62, '', 'FontName', 'Malgun Gothic', 'FontSize', 10, ...
+G.txt = text(axS, 0.02, 0.73, '', 'FontName', 'Malgun Gothic', 'FontSize', 9.5, ...
              'Interpreter', 'none', 'VerticalAlignment', 'top');
+
+% --- 가산 F1: LLM 띠 (출발 전 지시 표시 + 주행 중 지시. 버튼으로 끄고 켬) ----------
+P = uipanel(G.fig, 'Units', 'normalized', 'Position', [0.015 0.197 0.505 0.072], ...
+            'BackgroundColor', [0.96 0.96 0.93], 'BorderType', 'line', 'HighlightColor', [0.6 0.6 0.5]);
+f = {'FontName', 'Malgun Gothic', 'FontSize', 9, 'Units', 'normalized'};
+cb = @(a) @(~, ~) tp_gcs('ui', a);
+G.uiLive  = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.005 0.52 0.12 0.44], ...
+                      'Value', G.live, 'Callback', cb('live'));
+G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.130 0.52 0.62 0.44], ...
+                      'HorizontalAlignment', 'left', 'String', '', 'Callback', cb('parse'));
+G.uiParse = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.755 0.52 0.115 0.44], ...
+                      'String', 'LLM 해석', 'Callback', cb('parse'));
+G.uiApply = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.875 0.52 0.12 0.44], ...
+                      'String', '적용', 'Callback', cb('apply'));
+G.uiMsg   = uicontrol(P, 'Style', 'text', f{:}, 'Position', [0.005 0.04 0.99 0.42], ...
+                      'HorizontalAlignment', 'left', 'BackgroundColor', [0.96 0.96 0.93], 'String', order_line(G));
+G = llm_ui(G, 'refresh');
 drawnow
+end
+
+% =====================================================================
+% 가산 F1: LLM 띠 동작
+function G = llm_ui(G, a)
+switch a
+    case 'live'
+        G.live = logical(get(G.uiLive, 'Value'));
+        G.pending = [];
+        if G.live
+            set(G.uiMsg, 'String', 'LLM 켜짐: 지시를 쓰고 [LLM 해석] -> 결과를 확인하고 [적용]. 바꿀 수 있는 것은 도킹 지정 표식뿐');
+            % 모델 적재(첫 호출 약 50 s)는 여기서 하지 않음: 주행 중이면 그동안 시뮬레이션이 멈춤. setup 이 미리 올려 둠
+        else
+            set(G.uiMsg, 'String', sprintf('LLM 꺼짐 (모니터링 전용). 지금 지정 표식 %s.  %s', G.dockTarget, order_line(G)));
+        end
+    case 'parse'
+        if ~G.live, return, end
+        s = strtrim(get(G.uiEdit, 'String'));
+        if isempty(s), return, end
+        set(G.uiMsg, 'String', 'LLM 해석 중 ...');  drawnow
+        [c, info] = tp_llm_command(s);
+        G.pending = [];
+        src = info.source;  if ~strcmp(src, 'llm'), src = ['규칙 (LLM 실패: ' info.err ')']; end
+        if ~c.valid
+            set(G.uiMsg, 'String', sprintf('거부 [%s, %.2f s]: 임무 지령으로 바꿀 수 없는 지시', src, info.latency));
+            return
+        end
+        tg = G.target;
+        ci = find(strcmp(c.dock_color, {'red','green','blue','yellow','orange'}));  if ~isempty(ci), tg(1) = ci; end
+        si = find(strcmp(c.dock_shape, {'triangle','circle','square'}));             if ~isempty(si), tg(2) = si; end
+        note = '';
+        if c.start_seg >= 0, note = '  (시작 구간은 출발 전 지시로만 바꿈: 무시)'; end
+        if isequal(tg, G.target)
+            set(G.uiMsg, 'String', sprintf('바뀌는 것 없음 [%s, %.2f s]%s', src, info.latency, note));
+            return
+        end
+        G.pending = tg;
+        set(G.uiMsg, 'String', sprintf('해석 [%s, %.2f s]: 도킹 표식 %s -> %s%s.  맞으면 [적용]', ...
+            src, info.latency, G.dockTarget, target_name(G, tg), note));
+    case 'apply'
+        if ~G.live || isempty(G.pending), return, end
+        if G.mode >= 4
+            set(G.uiMsg, 'String', '이미 베이를 골라 도킹 중이거나 지나감: 반영하지 않음');
+            G.pending = [];  return
+        end
+        G.target = G.pending;  G.pending = [];
+        G.cmd = [G.cmd(1) + 1, 1, G.target];
+        G.dockTarget = target_name(G, G.target);
+        set(G.uiMsg, 'String', sprintf('적용 #%d: 도킹 지정 표식 %s (DockIn 표를 지우고 다시 셈)', G.cmd(1), G.dockTarget));
+end
+on = {'off', 'on'};
+set(G.uiLive, 'String', ['LLM ' ifelse(G.live, '켜짐', '꺼짐')], ...
+    'BackgroundColor', ifelse(G.live, [0.75 0.95 0.75], [0.90 0.90 0.90]));
+set([G.uiEdit G.uiParse G.uiApply], 'Enable', on{G.live + 1});
+end
+
+function s = order_line(G)
+o = G.order;
+if ~isfield(o, 'text') || isempty(o.text)
+    s = sprintf('출발 전 지시 없음 -> 도킹 지정 표식 %s (setup.m)', G.orderTarget);
+    return
+end
+src = o.info.source;  if strcmp(src, 'rule'), src = '규칙 파서'; else, src = 'LLM'; end
+if o.cmd.valid
+    s = sprintf('출발 전 지시 "%s" -> [%s %.2f s] 도킹 지정 표식 %s', o.text, src, o.info.latency, G.orderTarget);
+else
+    s = sprintf('출발 전 지시 "%s" -> [%s] 알아듣지 못함, setup.m 값 %s', o.text, src, G.orderTarget);
+end
+end
+
+function s = target_name(G, tg)
+if any(tg < 1), s = '?'; return, end
+s = [G.cn{min(tg(1), 5)} ' ' G.sn{min(tg(2), 3)}];
+end
+
+function y = ifelse(c, a, b)
+if c, y = a; else, y = b; end
 end
 
 % =====================================================================

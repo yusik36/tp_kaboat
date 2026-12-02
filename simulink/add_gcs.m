@@ -23,18 +23,21 @@ add_block('simulink/User-Defined Functions/MATLAB Function', [ss '/GcsFcn'], 'Po
 rt = sfroot;
 em = rt.find('-isa', 'Stateflow.EMChart', 'Path', [ss '/GcsFcn']);
 em.Script = strjoin({
-'function ok = GcsFcn(v, t)'
+'function c = GcsFcn(v, t)'
 '%#codegen'
 '% 그림은 코드 생성 대상이 아니므로 extrinsic 으로 tp_gcs 를 부름 (강의 TP_manual GcsFcn 과 같은 방식)'
+'% 반환 c = [seq valid color shape]: 가산 F1 LLM 띠의 도킹 표식 지시 (꺼져 있으면 0 0 0 0)'
 'coder.extrinsic(''tp_gcs'');'
-'ok = 1;'
-'tp_gcs(v, t);'
+'c = zeros(1, 4);'
+'c = tp_gcs(v, t);'
 }, newline);
 em.ChartUpdate = 'DISCRETE';  em.SampleTime = 'Ts_ctrl';
 add_line(ss, 'Mux/1', 'GcsFcn/1', 'autorouting', 'on');
 add_line(ss, 'Clk/1', 'GcsFcn/2', 'autorouting', 'on');
-add_block('simulink/Sinks/Terminator', [ss '/End'], 'Position', [620 350 640 370]);
-add_line(ss, 'GcsFcn/1', 'End/1', 'autorouting', 'on');
+% 12-02 가산 F1: LLM 지시 -> 태그 llm_cmd (DockIn 이 단위지연을 거쳐 읽음: GCS 입력에 dk_conf 가 있어 대수 루프)
+add_block('simulink/Signal Routing/Goto', [ss '/Go_llm_cmd'], 'GotoTag', 'llm_cmd', ...
+          'TagVisibility', 'global', 'Position', [620 345 700 370]);
+add_line(ss, 'GcsFcn/1', 'Go_llm_cmd/1', 'autorouting', 'on');
 
 % 접촉 횟수
 if vrx

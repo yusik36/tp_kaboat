@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # tp_dock_node.py  도킹 표식 인지 노드 (배선 담당. 계산은 placard.py)
 #
-#   python3 ros2/tp_dock_node.py [--log logs]
+#   python3 ros2/tp_dock_node.py [--log logs] [--classifier opencv|vlm]
+#
+#   --classifier vlm (가산 F2, 12-02): 판 위치는 OpenCV 흰 판 찾기 그대로, 색·모양은 VLM(로컬 Ollama qwen2.5vl:7b)이 판정
+#     VLM 은 판 하나에 0.2~0.7 s 라 따로 도는 스레드가 가장 최근 영상의 판들을 차례로 묻고, 결과를 방위로 이어 붙임
+#     VLM 판정이 아직 없는 판은 내보내지 않음 (OpenCV 판정을 섞지 않음). 판정 3 s 넘게 묵으면 버림
+#     Ollama 가 없으면 경고하고 opencv 로 돎 (채점자 PC 재현용). 호출은 logs/vlm_node_log.jsonl
 #
 #   받는 것   전방 카메라 영상·camera_info, TF(카메라 장착 자세)
 #   내는 것   /tp/placards  std_msgs/Float64MultiArray, 10 Hz 고정
@@ -16,6 +21,7 @@ import argparse
 import csv
 import os
 import sys
+import threading
 import time
 
 import numpy as np
@@ -32,6 +38,8 @@ from tp_gate_node import tf_matrix, BASE, QOS  # noqa: E402
 
 IMG_MAX_AGE = 0.3
 NMAX = 3
+VLM_MATCH_DEG = 4.0     # VLM 판정을 지금 판에 이어 붙이는 방위 차 [deg]
+VLM_MAX_AGE = 3.0       # 이보다 오래된 VLM 판정은 버림 [s]
 
 
 class DockNode(Node):
@@ -57,7 +65,56 @@ class DockNode(Node):
             f = open(os.path.join(a.log, 'dock_node.csv'), 'w', newline='')
             self.csv = (f, csv.writer(f))
             self.csv[1].writerow(['t', 'n', 'placards', 'dt_proc'])
-        self.get_logger().info('tp_dock 시작: %s -> /tp/placards' % a.image)
+        self.cls = a.classifier
+        self.vlm_lab = []            # [(t, bearing_deg, color, shape)]
+        self.vlm_job = None          # (bgr, det) 가장 최근 것만
+        self.lock = threading.Lock()
+        if self.cls == 'vlm':
+            from vlm_placard import VLM
+            log = open(os.path.join(a.log or '.', 'vlm_node_log.jsonl'), 'a', encoding='utf-8')
+            self.vlm = VLM(log=log)
+            if self.vlm.up():
+                threading.Thread(target=self.vlm_loop, daemon=True).start()
+            else:
+                self.get_logger().warning('Ollama(localhost:11434) 연결 안 됨 -> opencv 판정으로 돎')
+                self.cls = 'opencv'
+        self.get_logger().info('tp_dock 시작: %s -> /tp/placards (판정 %s)' % (a.image, self.cls))
+
+    def vlm_loop(self):
+        from vlm_placard import crop
+        while rclpy.ok():
+            with self.lock:
+                job, self.vlm_job = self.vlm_job, None
+            if job is None:
+                time.sleep(0.05)
+                continue
+            bgr, det = job
+            labs = []
+            for d in det:
+                try:
+                    c, s, dt = self.vlm.classify(crop(bgr, d['plate']['quad']), 'node %+.1f' % d['bearing_deg'])
+                except Exception as e:  # noqa: BLE001  VLM 이 죽어도 노드는 계속 (그 판은 안 냄)
+                    self.get_logger().warning('VLM 실패: %s' % e, throttle_duration_sec=5.0)
+                    continue
+                if c is not None:
+                    labs.append((time.monotonic(), d['bearing_deg'], c, s))
+            with self.lock:
+                self.vlm_lab = labs
+
+    def relabel(self, det):
+        """OpenCV 가 찾은 판에 VLM 판정을 방위로 붙임. 판정 없는 판은 뺌"""
+        now = time.monotonic()
+        with self.lock:
+            labs = [l for l in self.vlm_lab if now - l[0] < VLM_MAX_AGE]
+        out = []
+        for d in det:
+            m = [l for l in labs if abs(l[1] - d['bearing_deg']) < VLM_MATCH_DEG]
+            if not m:
+                continue
+            l = min(m, key=lambda l: abs(l[1] - d['bearing_deg']))
+            d = dict(d, color=l[2], shape=l[3], shape_score=1.0)
+            out.append(d)
+        return out
 
     def on_img(self, m):
         self.img = m
@@ -78,6 +135,10 @@ class DockNode(Node):
         t0 = time.monotonic()
         bgr = self.br.imgmsg_to_cv2(self.img, desired_encoding='bgr8')
         self.det = pc.detect(bgr, self.K, self.T_bc)
+        if self.cls == 'vlm':
+            with self.lock:
+                self.vlm_job = (bgr, list(self.det))
+            self.det = self.relabel(self.det)
         self.proc_t = time.monotonic()
         if self.csv:
             s = ' | '.join('%s %s %+.1f %.2f' % (d['color'], d['shape'], d['bearing_deg'], d['shape_score'])
@@ -108,6 +169,7 @@ def main():
     ap.add_argument('--image', default='/wamv/sensors/cameras/front_camera_sensor/image_raw')
     ap.add_argument('--info', default='/wamv/sensors/cameras/front_camera_sensor/camera_info')
     ap.add_argument('--log', default=None, help='dock_node.csv 를 쓸 폴더')
+    ap.add_argument('--classifier', default='opencv', choices=['opencv', 'vlm'], help='색·모양 판정 (가산 F2)')
     a = ap.parse_args()
     rclpy.init()
     node = DockNode(a)

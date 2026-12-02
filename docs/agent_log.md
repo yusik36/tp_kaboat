@@ -170,3 +170,13 @@
 - 가제보 전 구간 (나) 채점 조건(LLM 띠 꺼짐, 출발 전 지시 '초록 동그라미'): 베이 2, **fail 0, 접촉 0, 422.4 s**. 회귀 없음
 - 한 번은 InitFcn 이 /wamv/thrusters/bow/thrust 를 못 봐서 멈춤 (가제보를 두 번째로 띄웠을 때). 완전히 내리고 다시 띄우니 됨
 - 증거: docs/llm_log_2026-12-02.jsonl (프롬프트-출력 617 줄, 비교 시험 포함), docs/f1_compare_B.md
+
+## 2026-12-02 가산 F2: VLM 시각 인지 (로컬 Ollama qwen2.5vl:7b)
+- 사용자 결정: 가산 넷 다 함 (F2 -> F3 -> F4)
+- tools/f2_vlm_eval.py: 같은 그림을 OpenCV 규칙 판정(ros2/placard.py, search_buoy.py)과 VLM 에 넣고 정답과 대조. VLM 은 JSON 스키마(열거형) 강제, temperature 0. 호출은 vlm_log.jsonl
+  - A1 실제 프레임 표식 판 22: OpenCV 100 / VLM 100 %. A2 기호 색 바꿔 칠한 판 15: 100 / 100 %. (A1·A2 판 위치는 OpenCV 흰 판 찾기가 정함 -> 분류만 비교)
+  - A3 화면 전체에서 보이는 표식 목록(판 찾기까지 VLM): 프레임 10 중 7 (70 %). 가장자리에 걸친 판을 넣거나 빼는 데서 틀림. OpenCV 쪽은 test_placard 10/10
+  - B 탐색 부표 색(화면 가운데) 15: OpenCV 100 %. VLM 프롬프트 v1 73 -> 67 % (temperature 0 인데 두 번 돌려 값이 다름: GPU 비결정성), 오답은 전부 'green'. 프레임을 보니 부표는 세운 원기둥인데 v1 이 'round buoys' 라고 묘사해 배경의 작은 초록 공을 고름 -> v2 에서 원기둥으로 바로잡아 100 %. v1 결과를 보고 고친 것이라 둘 다 표에 적음
+  - VLM 응답 중앙값 0.2~0.6 s (판 하나), OpenCV 는 수 ms
+- ros2/vlm_placard.py (공용: 판 자르기·프롬프트·호출), tp_dock_node.py --classifier vlm: 판 위치는 OpenCV, 색·모양은 VLM 스레드가 판정해 방위(4° 안)로 이어 붙임. VLM 판정 없는 판은 안 냄, 3 s 넘은 판정은 버림. Ollama 가 없으면 opencv 로. run_all.sh 는 TP_DOCK_CLS=vlm 일 때만 (기본 opencv)
+- **가제보 VLM 모드 전 구간은 아직 확인 못 함**: 가제보 + MATLAB + VLM(7.4 GB 가 RAM 으로 넘침)이 겹쳐 PC 메모리가 모자라 Claude Code 가 백그라운드 작업을 끔. 모델을 내리니 여유 15 GB

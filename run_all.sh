@@ -61,7 +61,8 @@ python3 "$HERE/ros2/tp_search_node.py" --log "$HERE/logs" > "$HERE/logs/search_n
 echo "탐색 부표 인지 시작 (/tp/buoys)"
 
 # 인지: 도킹 표식 색·모양 (/tp/placards, logs/dock_node.csv). 어느 베이인지는 Simulink DockIn (지정값 setup.m)
-python3 "$HERE/ros2/tp_dock_node.py" --log "$HERE/logs" > "$HERE/logs/dock_node.log" 2>&1 &
+# 가산 F2: TP_DOCK_CLS=vlm bash run_all.sh 면 색·모양을 VLM(로컬 Ollama)이 판정. 기본 opencv
+python3 "$HERE/ros2/tp_dock_node.py" --log "$HERE/logs" --classifier "${TP_DOCK_CLS:-opencv}" > "$HERE/logs/dock_node.log" 2>&1 &
 echo "도킹 표식 인지 시작 (/tp/placards)"
 
 # 장애물회피: 강의 W09 회피기를 그대로 씀 (실행 파일, 소스 없음).

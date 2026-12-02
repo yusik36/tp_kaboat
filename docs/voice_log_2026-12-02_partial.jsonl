@@ -1,2 +1,0 @@
-{"time":"2026-12-02T19:00:04","t_sim":8,"wav":"tools/f3_clips/h1_r0.wav","text":"정지해.","avg_logprob":-0.387,"no_speech_prob":0.026,"stt_s":1.13,"kind":"hold","why":"","color":"keep","shape":"keep","action":"hold","mode":1,"flags":6,"parse_s":0}
-{"time":"2026-12-02T19:00:21","t_sim":25.5,"wav":"tools/f3_clips/r1_r0.wav","text":"다시 출발해.","avg_logprob":-0.324,"no_speech_prob":0.012,"stt_s":1.02,"kind":"resume","why":"","color":"keep","shape":"keep","action":"resume","mode":1,"flags":2,"parse_s":0}

@@ -142,3 +142,12 @@
   - 탐색: 카메라가 본 색(sb_col) → 우현/좌현 선회(orb_dir), 돈 각(orbit_deg) / 360°
   - 도킹: setup.m 지정 표식 이름, 표 수(dk_conf, 10 이상이면 결정)
 - `add_gcs` Mux 22 -> 26 (뒤에 붙여서 앞 번호는 그대로), `build_mission` 에 orbit_deg Goto. 가제보판 컴파일 OK, 상태판 그림은 값 넣어 확인 (창 숨김으로 그려 저장)
+
+## 2026-12-02 가산 F1 착수: LLM 임무 지시 (로컬 Ollama)
+- 방향 바꿈: F4(RL, +10) 대신 F1(LLM, +15) 먼저. 사용자 결정. 구현이 쉬운 쪽으로 로컬 모델(Ollama 0.40.19, qwen2.5:7b, RTX 4070) 선택. 첫 호출은 모델 올리느라 약 50 s, 그 뒤 0.2~1 s
+- 제출은 저장소 주소만이고 채점자 PC 에는 Ollama 가 없을 수 있음 -> LLM 은 선택 기능. 연결이 안 되거나 응답이 형식 밖이면 규칙 파서로 내려가 본 임무 재현(E2)은 그대로
+- scripts/tp_llm_command.m: Ollama /api/chat, JSON 스키마 강제(enum) + 받은 뒤 다시 검사, temperature 0, 호출마다 logs/llm_log.jsonl 에 프롬프트-출력 한 줄 (F1 필수 증거)
+- 지령 꼴(1차): valid, start_seg(0/2/5/-1), dock_color, dock_shape (keep = 그대로). LLM 은 지령만, 제어는 Simulink 라 C2 무관
+- scripts/tp_rule_parser.m: 키워드 규칙 파서. 비교 기준선이자 대체 경로
+- 첫 시험에서 LLM 이 '도킹부터'를 start_seg 5 로 읽음 -> 프롬프트에 한국어 구간 대응과 예시 4 개 추가. 비교 세트는 예시와 겹치지 않는 32 문장(scripts/f1_eval.m)
+- 비교 1차 (docs/f1_compare_v1.md, LLM 3 회 반복): 전체 규칙 56 % vs LLM 91 %. 간접 표현 17 vs 83, 부정·정정 17 vs 100, 구간 40 vs 100. 거부(범위 밖)만 규칙 100 vs LLM 67: '탐색 부표 건너뛰어'를 start_seg 5 로, '보라색 별'을 파랑 세모로 바꿔 읽음 (없는 값을 가까운 값으로 끼워 맞춤). '귤색'을 노랑으로 읽음

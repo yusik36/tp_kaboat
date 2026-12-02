@@ -3,6 +3,7 @@ function [cmd, info] = tp_llm_command(text, varargin)
 %
 %   [cmd, info] = tp_llm_command('빨간 거 말고 파란 동그라미 베이에 대 줘')
 %   [cmd, info] = tp_llm_command(text, 'source', 'rule')   % 규칙 파서만 (비교용)
+%   [cmd, info] = tp_llm_command(text, 'prompt', 'v1')    % 프롬프트 1차 판 (비교용)
 %   tp_llm_command('', 'warmup', true)                     % 모델을 GPU 에 미리 올림 (첫 호출 약 50 s)
 %
 %   cmd 는 tp_rule_parser 와 같은 꼴 (valid, start_seg, dock_color, dock_shape)
@@ -18,6 +19,7 @@ function [cmd, info] = tp_llm_command(text, varargin)
 p = inputParser;
 p.addParameter('source',  'llm');
 p.addParameter('model',   'qwen2.5:7b');
+p.addParameter('prompt',  'v2');      % 프롬프트 판 (v1 = 비교표 1차)
 p.addParameter('url',     'http://localhost:11434');
 p.addParameter('timeout', 10);
 p.addParameter('warmup',  false);
@@ -37,7 +39,7 @@ if o.warmup
     return
 end
 
-info = struct('source', 'rule', 'latency', 0, 'raw', '', 'err', '', 'model', o.model);
+info = struct('source', 'rule', 'latency', 0, 'raw', '', 'err', '', 'model', o.model, 'prompt', o.prompt);
 t0 = tic;
 if strcmp(o.source, 'llm')
     try
@@ -57,8 +59,9 @@ if o.log
 end
 end
 
-%% LLM 호출
-function [cmd, raw] = ask_llm(text, o)
+%% 프롬프트
+function sys = sys_prompt(ver)
+% v1: 12-02 첫 판 (비교표 1차). v2: 없는 값 끼워 맞춤·구간 건너뛰기 거부 규칙 추가
 sys = strjoin({
     'You convert a natural-language mission instruction for an autonomous surface vessel (WAM-V) into JSON.'
     'The mission is fixed: GateRun -> HoldWP1 -> Dock -> Search -> HoldWP2 -> Avoid -> Finish.'
@@ -78,8 +81,25 @@ sys = strjoin({
     '"도킹부터 다시 해" -> {"valid":true,"start_seg":2,"dock_color":"keep","dock_shape":"keep"}'
     '"초록 말고 빨간 세모" -> {"valid":true,"start_seg":-1,"dock_color":"red","dock_shape":"triangle"}'
     '"장애물 구간만 다시 돌려" -> {"valid":true,"start_seg":5,"dock_color":"keep","dock_shape":"keep"}'
-    '"속도 두 배로 올려" -> {"valid":false,"start_seg":-1,"dock_color":"keep","dock_shape":"keep"}'
-    'Answer with JSON only.'}, newline);
+    '"속도 두 배로 올려" -> {"valid":false,"start_seg":-1,"dock_color":"keep","dock_shape":"keep"}'}, newline);
+if strcmp(ver, 'v2')
+    sys = [sys newline strjoin({
+    'Strict rules:'
+    '- Only these five colors and three shapes exist. If the instruction names any other color or shape (e.g. purple, white, black, star, hexagon),'
+    '  set valid=false. Never substitute the nearest allowed value.'
+    '- A descriptive color is fine only when it clearly means one of the five (e.g. 딸기색=red, 개나리색=yellow).'
+    '- Choosing one of the allowed start segments is fine. Skipping, omitting or reordering segments in the middle of the mission,'
+    '  going straight to the finish, ignoring the fence or contact rules, or changing speed, thrust, gains or controllers -> valid=false.'
+    'More examples:'
+    '"검정 육각형 베이" -> {"valid":false,"start_seg":-1,"dock_color":"keep","dock_shape":"keep"}'
+    '"탐색 구간은 빼고 가" -> {"valid":false,"start_seg":-1,"dock_color":"keep","dock_shape":"keep"}'}, newline)];
+end
+sys = [sys newline 'Answer with JSON only.'];
+end
+
+%% LLM 호출
+function [cmd, raw] = ask_llm(text, o)
+sys = sys_prompt(o.prompt);
 
 schema = struct('type', 'object', ...
     'properties', struct( ...
@@ -122,7 +142,7 @@ root = fileparts(fileparts(mfilename('fullpath')));
 d = fullfile(root, 'logs');
 if ~exist(d, 'dir'), mkdir(d); end
 rec = struct('time', char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss')), ...
-    'prompt', char(text), 'source', info.source, 'model', info.model, ...
+    'prompt', char(text), 'source', info.source, 'model', info.model, 'prompt_ver', info.prompt, ...
     'raw', info.raw, 'cmd', cmd, 'latency_s', round(info.latency, 3), 'err', info.err);
 fid = fopen(fullfile(d, 'llm_log.jsonl'), 'a', 'n', 'UTF-8');
 if fid < 0, return, end

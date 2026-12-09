@@ -6,9 +6,10 @@ function ss = add_control(m, pos)
 %     3 xd_ff  4 yd_ff      속도 지령 (NED) [m/s]        pos_mode = 0 일 때 씀
 %     5 psi_ref             선수각 지령 (NED) [rad]
 %     6 pos_mode            1 = 위치 유지·이동, 0 = 속도 추종 (게이트·선회·회피)
+%     7 rl_on               가산 F4: 1 이면 residual RL 보정력을 속도 PI 출력에 더함 (build_mission 의 RLGate)
 %   입력 태그 (Navigation): x_n y_n psi u v r
 %   출력 포트: 1 FL  2 FR  3 FB [N]
-%   출력 태그 (플롯·로그용): u_cmd v_cmd xd_cmd yd_cmd tauX tauY tauN
+%   출력 태그 (플롯·로그용): u_cmd v_cmd xd_cmd yd_cmd tauX tauY tauN rl_dN rl_dE rl_act
 %
 %   구조 (강의 W06_8_ned 의 OuterLoop + InnerLoop)
 %     Outer  위치 mode: Kp_ned*(위치 오차), 크기를 V_ned_max 로 묶음 / 추종 mode: 받은 속도 그대로
@@ -18,7 +19,7 @@ function ss = add_control(m, pos)
 
 ss = [m '/Control'];
 add_block('built-in/Subsystem', ss, 'Position', pos);
-ins = {'x_ref','y_ref','xd_ff','yd_ff','psi_ref','pos_mode'};
+ins = {'x_ref','y_ref','xd_ff','yd_ff','psi_ref','pos_mode','rl_on'};
 for i = 1:numel(ins)
     add_block('simulink/Sources/In1', [ss '/' ins{i}], 'Port', num2str(i), ...
               'Position', [30 40+(i-1)*60 60 55+(i-1)*60]);
@@ -93,7 +94,27 @@ fcn(ss, 'ToBody', [620 50 740 190], strjoin({
 'X =  X_N*cos(psi) + Y_E*sin(psi);'
 'Y = -X_N*sin(psi) + Y_E*cos(psi);'
 }, newline));
-L(ss, 'PI_xd/1', 'ToBody/1');  L(ss, 'PI_yd/1', 'ToBody/2');  L(ss, 'Fr_psi/1', 'ToBody/3');
+% --- 가산 F4: residual RL (simulink/tp_residual.m, 가중치 F4W = data/f4_policy.mat) -------------
+%     PI 가 낸 북·동 힘에 정책 보정력을 더함. 크기 G.res_max 로 묶여 있어 정책이 이상해도 PID 가 받침
+add_block('simulink/User-Defined Functions/MATLAB Function', [ss '/Residual'], 'Position', [480 760 620 940]);
+em = sfroot().find('-isa', 'Stateflow.EMChart', 'Path', [ss '/Residual']);
+em.Script = strjoin({
+'function [dN, dE, act] = Residual(x_ref, y_ref, x_n, y_n, psi, u, v, psi_ref, r, on, F4W, G)'
+'[dN, dE, act] = tp_residual(x_ref, y_ref, x_n, y_n, psi, u, v, psi_ref, r, on, F4W, G);'
+}, newline);
+em.ChartUpdate = 'DISCRETE';  em.SampleTime = 'Ts_ctrl';
+for pn = {'F4W', 'G'}                                    % 작업공간의 F4W (setup.m), G
+    d = em.find('-isa', 'Stateflow.Data', 'Name', pn{1});  d.Scope = 'Parameter';  d.Tunable = false;
+end
+L(ss, 'x_ref/1', 'Residual/1');  L(ss, 'y_ref/1', 'Residual/2');
+L(ss, 'Fr_x_n/1', 'Residual/3'); L(ss, 'Fr_y_n/1', 'Residual/4');  L(ss, 'Fr_psi/1', 'Residual/5');
+L(ss, 'Fr_u/1', 'Residual/6');   L(ss, 'Fr_v/1', 'Residual/7');
+L(ss, 'psi_ref/1', 'Residual/8'); L(ss, 'Fr_r/1', 'Residual/9');   L(ss, 'rl_on/1', 'Residual/10');
+add_block('simulink/Math Operations/Sum', [ss '/AddN'], 'Inputs', '++', 'Position', [585 60 600 80]);
+add_block('simulink/Math Operations/Sum', [ss '/AddE'], 'Inputs', '++', 'Position', [585 160 600 180]);
+L(ss, 'PI_xd/1', 'AddN/1');  L(ss, 'Residual/1', 'AddN/2');
+L(ss, 'PI_yd/1', 'AddE/1');  L(ss, 'Residual/2', 'AddE/2');
+L(ss, 'AddN/1', 'ToBody/1');  L(ss, 'AddE/1', 'ToBody/2');  L(ss, 'Fr_psi/1', 'ToBody/3');
 
 fcn(ss, 'Alloc', [820 50 960 260], strjoin({
 'function [FL, FR, FB] = Alloc(X, Y, N, p)'
@@ -132,6 +153,9 @@ gto(ss, 'yd_cmd', 'Outer/2', [420 470]);
 gto(ss, 'tauX', 'ToBody/1', [800 520]);
 gto(ss, 'tauY', 'ToBody/2', [800 570]);
 gto(ss, 'tauN', 'Heading/1', [800 620]);
+gto(ss, 'rl_dN', 'Residual/1', [700 760]);
+gto(ss, 'rl_dE', 'Residual/2', [700 810]);
+gto(ss, 'rl_act', 'Residual/3', [700 860]);
 end
 
 function fcn(ss, name, p, code)

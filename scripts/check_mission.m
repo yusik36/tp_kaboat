@@ -97,6 +97,12 @@ for s = [2 5]
         tq = t(q);  w = q & t >= tq(end) - 6;
         e = hypot(xr(w) - xn(w), yr(w) - yn(w));
         fprintf('  seg %d 위치유지 마지막 6 s 위치 RMS %.3f m (D7 1.0)\n', s, sqrt(mean(e.^2)));
+        if size(D, 2) >= 44                       % 가산 F4 residual 개입 (12-09 부터 기록)
+            a = D(q, 42) > 0.5;
+            fprintf('     F4 residual 개입 %.1f s (구간의 %.0f %%), 보정력 평균 %.1f N, 최대 %.1f N\n', ...
+                    sum(a)*median(diff(t)), 100*mean(a), mean(hypot(D(q & D(:,42) > 0.5, 43), D(q & D(:,42) > 0.5, 44))), ...
+                    max([0; hypot(D(q, 43), D(q, 44))]));
+        end
     end
 end
 % 옆걸음 품질 (mode 6 DockCrab)

@@ -51,6 +51,13 @@ ollama pull qwen2.5:7b
   바꿀 수 있는 것은 도킹 지정 표식뿐이고 베이를 고른 뒤에는 반영 안 됨. 채점 주행에서는 꺼 둠 (주행 중 수동 개입은 실격 조항)
 - 프롬프트-출력 로그 `logs/llm_log.jsonl`, 비교표 `docs/f1_compare_B.md` (만드는 법 `f1_eval('B', 3)`)
 
+## 가산 F4: 위치유지 residual RL (기본 켬)
+
+- 위치유지(HoldWP1·HoldWP2) 목표점 2 m 안에서 PID 출력에 학습 정책 보정력(북·동 각 최대 60 N)을 더함. 설치할 것 없음 (가중치 `data/f4_policy.mat` 을 Simulink 블록이 직접 계산)
+- GCS [RL] 버튼으로 끄면 PID 단독. 선수 오차 5° 또는 각속도 0.1 rad/s 를 넘으면 3 s 동안 저절로 꺼짐
+- 비교 실험(외란 월드): `TP_WIND="12 4 240" bash run_all.sh headless` 뒤 MATLAB `setup; run_hold_test(0); run_hold_test(1)`
+- 학습·비교표·실패 분석: `docs/f4_rl.md` (다시 학습은 `rl/train_hold_td3.m`, RL 툴박스 필요)
+
 ## 환경변수
 
 | 이름 | 값 | 까닭 |

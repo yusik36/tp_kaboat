@@ -186,4 +186,28 @@ G.R_exit  = 4.2;     % 선회를 끝내고 나갈 때 직선이 부표에서 떨
 G.via4_n = 15.0;     % 돌아갈 때 경유점 북 좌표 (부표 북쪽 5 m) [m]
 G.Ts = Ts_ctrl;
 
+%% 가산 F4: 위치유지 residual RL (rl/README 는 docs/f4_rl.md)
+%  Hold 모드(HoldWP1·HoldWP2) 에서 목표점 R_on 안일 때만 PID 출력에 보정력을 더함. 기본 켬
+%  GCS [RL] 버튼으로 끄면 ai_flags 비트 4(값 8) 가 켜져 PID 단독. 가중치 파일이 없으면 저절로 PID 단독
+addpath(fullfile(root, 'rl'));
+G.use_rl   = 1;      % 0 = 늘 PID 단독 (비교 실험용)
+G.R_on     = 2.0;    % 목표점에서 이 안일 때만 개입 [m]
+G.res_max  = 60;     % 북·동 보정력 한계 [N]. 학습은 150 N 으로 했고 배치 때 60 N 으로 묶음 (12-09: 150 N 은 추진기 지연에서 떨림)
+G.Ts_agent = 0.1;    % 정책 주기 [s]
+G.tau_int  = 10;     % 관측에 넣는 새는 적분 시정수 [s]
+G.psi_off  = 5*pi/180;  % 안전 감시: 선수 오차가 이보다 크거나
+G.r_off    = 0.1;    %            |r| 이 이보다 크면 [rad/s]
+%   12-09: 15°·0.15 로 풀면 외란 월드에서 개입이 46 % 로 늘며 선수 진동(16.6°, RMS 0.53 m) -> 5°·0.1 로 둠
+G.T_off    = 3;      %            이 시간 [s] 동안 residual 을 끄고 PID 만
+G.tau_res  = 0.5;    % 정책 출력 저역필터 시정수 [s] (학습 환경과 같게, rl/rl_hold_params.m)
+f4f = fullfile(root, 'data', 'f4_policy.mat');
+if exist(f4f, 'file')
+    F4W = getfield(load(f4f), 'W');
+else
+    F4W = struct('W1', zeros(64, 6), 'b1', zeros(64, 1), 'W2', zeros(64), 'b2', zeros(64, 1), ...
+                 'W3', zeros(2, 64), 'b3', zeros(2, 1));
+    G.use_rl = 0;
+    warning('tp:f4', 'data/f4_policy.mat 이 없어 F4 residual 을 끔 (PID 단독)');
+end
+
 fprintf('setup 완료: ROS_DOMAIN_ID=%s, Ts_ctrl=%.2f s\n', getenv('ROS_DOMAIN_ID'), Ts_ctrl);

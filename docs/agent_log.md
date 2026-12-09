@@ -180,3 +180,13 @@
   - VLM 응답 중앙값 0.2~0.6 s (판 하나), OpenCV 는 수 ms
 - ros2/vlm_placard.py (공용: 판 자르기·프롬프트·호출), tp_dock_node.py --classifier vlm: 판 위치는 OpenCV, 색·모양은 VLM 스레드가 판정해 방위(4° 안)로 이어 붙임. VLM 판정 없는 판은 안 냄, 3 s 넘은 판정은 버림. Ollama 가 없으면 opencv 로. run_all.sh 는 TP_DOCK_CLS=vlm 일 때만 (기본 opencv)
 - **가제보 VLM 모드 전 구간은 아직 확인 못 함**: 가제보 + MATLAB + VLM(7.4 GB 가 RAM 으로 넘침)이 겹쳐 PC 메모리가 모자라 Claude Code 가 백그라운드 작업을 끔. 모델을 내리니 여유 15 GB
+
+## 2026-12-09 가산 F4: 위치유지 residual RL
+- 사용자 결정: Hold 구간만 기본 켬(GCS [RL] 버튼으로 끔, ai_flags 비트 4), 학습은 오프라인 + 바람 무작위, 비교는 가제보 외란 월드(haeyangnuri 복사본 + VRX USVWind)
+- 학습 환경 rl/hold_plant_step.m: Control 의 PID 와 운동모델, USVWind 식을 MATLAB 함수로 옮김 (판당 0.05 s). TD3 (R2024b RL Toolbox), 정책 6-64-64-2
+- Simulink: Control/Residual (simulink/tp_residual.m) 이 속도 PI 출력에 보정력을 더함. 가중치를 손으로 계산해 채점 PC 에 RL 툴박스 불필요. 최상위 RLGate (Hold 모드·버튼), 로그 42~44 열
+- 처음 TD3 설정(판당 경사 100 번)은 판당 25 s 에 보상이 나빠짐 -> 미니배치 128·판당 30 번, 보상 규모를 0.1 m 에 맞춤
+- v1: 오프라인 바람 RMS -63~-84 %, 가제보 외란 월드 0.164->0.053, 0.105->0.036 m, 기본 월드 전 구간 fail 0·419.9 s. 그러나 기본 월드 위치유지 2회차에 선수 진동(±12°, 195 N) -> 오프라인에 추진기 지연을 넣어 재현, 원인은 지연
+- v2(지연 무작위 재학습)는 보상 NaN 으로 멈춘 뒤 다시 돌려도 개선 없음. 필터만 덧대기도 효과 없음. v3(필터를 학습 안에, 지연 범위 축소, 3000 판) + 배치 상한 60 N + 감시(선수 5°, r 0.1 rad/s) 로 확정 (사용자 결정 "지금 설정으로 마무리")
+- 외란 월드 시험이 한 번 깨짐: 순간이동 뒤 준비 20~30 s 동안 바람에 10 m 넘게 떠밀림 -> 순간이동을 StartFcn 으로 (tools/hold_teleport.sh, 추진기 0 먼저)
+- 최종 가제보: 기본 월드 PID 0.041/0.038 vs RL 0.042/0.042 m (해 없음), 외란 월드 0.144/0.171 vs 0.136/0.125 m. 자세한 표와 실패 분석은 docs/f4_rl.md

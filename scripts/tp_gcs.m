@@ -122,7 +122,7 @@ G.live = logical(base_or('llm_live', false));
 G.pending = [];  G.mode = 0;
 G.order = base_or('mission', struct('text', ''));
 % 가산 AI 기능 켜기 (12-02 사용자 결정: 기본은 미션 모드, GCS 버튼으로 켤 때만 개입)
-%   G.flags 비트: 1 = F2 VLM 도킹 표식 판정. /tp/ai_flags 로 파이썬 노드에, GCS 블록 출력 5 번째로 Simulink 에 감
+%   G.flags 비트: 4 (값 8) = F4 residual RL 끔 (기본 0 = 켬). 1 = F2 VLM 도킹 표식 판정. /tp/ai_flags 로 파이썬 노드에, GCS 블록 출력 5 번째로 Simulink 에 감
 G.flags = 0;  G.vlmSt = 0;  G.ros = [];
 G.voiceSt = 0;  G.vSeen = '';  G.vN = 0;  G.rec = [];
 G.root = fileparts(fileparts(mfilename('fullpath')));
@@ -222,7 +222,9 @@ G.uiVoice = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.230 0.52 
                       'Value', 0, 'Callback', cb('voice'));
 G.uiTalk  = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.340 0.52 0.075 0.44], ...
                       'String', '말하기', 'Callback', cb('talk'));
-G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.420 0.52 0.330 0.44], ...
+G.uiRl    = uicontrol(P, 'Style', 'togglebutton', f{:}, 'Position', [0.420 0.52 0.080 0.44], ...
+                      'Value', ~bitget(G.flags, 4), 'Callback', cb('rl'));
+G.uiEdit  = uicontrol(P, 'Style', 'edit', f{:}, 'Position', [0.505 0.52 0.245 0.44], ...
                       'HorizontalAlignment', 'left', 'String', '', 'Callback', cb('parse'));
 G.uiParse = uicontrol(P, 'Style', 'pushbutton', f{:}, 'Position', [0.755 0.52 0.115 0.44], ...
                       'String', 'LLM 해석', 'Callback', cb('parse'));
@@ -290,6 +292,14 @@ switch a
         else
             set(G.uiMsg, 'String', 'VLM 끔: OpenCV 판정으로 돌아감, VLM 은 메모리에서 내림');
         end
+    case 'rl'                                    % 가산 F4: 위치유지 residual RL. 기본 켬, 누르면 PID 단독 (비트 4 = 끔)
+        G.flags = bitset(G.flags, 4, ~get(G.uiRl, 'Value'));
+        send_flags(G);
+        if bitget(G.flags, 4)
+            set(G.uiMsg, 'String', 'RL 끔: 위치유지(WP1·WP2) 를 PID 단독으로');
+        else
+            set(G.uiMsg, 'String', 'RL 켬: 위치유지(WP1·WP2) 목표점 2 m 안에서 PID 에 학습 정책 보정력(최대 150 N) 을 더함');
+        end
     case 'voice'                                 % 가산 F3: 음성 지령 켜고 끔
         if isempty(G.ros), return, end
         on1 = get(G.uiVoice, 'Value');
@@ -338,6 +348,10 @@ if bitget(G.flags, 3), lab = '정지 중'; bg = [1.00 0.55 0.55]; end
 set(G.uiVoice, 'String', lab, 'BackgroundColor', bg, 'Enable', on{~isempty(G.ros) + 1}, ...
     'TooltipString', '가산 F3: 음성 지령 (정지=제자리 유지, 재개, 도킹 표식 변경)');
 set(G.uiTalk, 'Enable', on{(bitget(G.flags, 2) && st == 1) + 1});
+rlon = ~bitget(G.flags, 4);
+set(G.uiRl, 'Value', rlon, 'String', ifelse(rlon, 'RL 켜짐', 'RL 꺼짐'), ...
+    'BackgroundColor', ifelse(rlon, [0.75 0.95 0.75], [0.90 0.90 0.90]), ...
+    'TooltipString', '가산 F4: 위치유지 residual RL (기본 켬, 끄면 PID 단독)');
 end
 
 function G = send_wav(G, rel)

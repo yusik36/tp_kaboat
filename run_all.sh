@@ -34,7 +34,13 @@ echo "강의 저장소 : $CAP"
 trap 'echo; echo "끄는 중..."; bash "$HERE/stop.sh"; exit 0' INT TERM
 
 mkdir -p "$HERE/logs"
-bash "$TP/TP_haeyang/run_haeyang.sh" lite "$MODE" > "$HERE/logs/gazebo.log" 2>&1 &
+# 가산 F4 비교 실험용 외란 월드: TP_WIND="12 4 240" bash run_all.sh  (평균풍속 m/s, 돌풍 이득, 방향 deg). 채점 때는 주지 않음
+TPH="$TP/TP_haeyang"
+if [ -n "${TP_WIND:-}" ]; then
+  TPH="$(bash "$HERE/tools/make_wind_world.sh" "$TP" $TP_WIND | tail -1)"
+  echo "외란 월드 (바람 $TP_WIND): $TPH"
+fi
+bash "$TPH/run_haeyang.sh" lite "$MODE" > "$HERE/logs/gazebo.log" 2>&1 &
 
 # GPS 센서가 뜰 때까지 기다림 (최대 120 s)
 for i in $(seq 1 60); do

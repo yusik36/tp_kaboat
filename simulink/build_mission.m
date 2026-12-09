@@ -109,6 +109,18 @@ L(mdl, 'Fr_llm_cmd_Hold/1', 'HoldCmdDly/1');  L(mdl, 'HoldCmdDly/1', 'VoiceHold/
 for i = 1:3, fr(mdl, nav{i}, 'Hold'); L(mdl, ['Fr_' nav{i} '_Hold/1'], sprintf('VoiceHold/%d', 7 + i)); end
 for i = 1:6, L(mdl, sprintf('Guidance/%d', i), sprintf('VoiceHold/%d', i)); end
 for i = 1:6, L(mdl, sprintf('VoiceHold/%d', i), sprintf('Control/%d', i)); end
+% 12-09 가산 F4: residual RL 을 켤지. Hold 모드(2 HoldWP1, 11 HoldWP2) 에서만, 기본 켬
+%   GCS [RL] 버튼으로 끄면 ai_flags 비트 4(값 8) 가 켜짐 -> PID 단독. G.use_rl = 0 이면 늘 끔
+%   목표점 2 m 안에서만 개입하는 조건은 Control/Residual (tp_residual.m) 이 봄
+fn(mdl, 'RLGate', [1065 440 1115 500], strjoin({
+'function rl_on = RLGate(mode, lc, G)'
+'rl_on = 0;'
+'if G.use_rl > 0.5 && (mode == 2 || mode == 11) && bitand(uint32(max(lc(5), 0)), uint32(8)) == 0'
+'    rl_on = 1;'
+'end'
+}, newline), {'G'});
+L(mdl, 'ModeDly/1', 'RLGate/1');  L(mdl, 'HoldCmdDly/1', 'RLGate/2');
+L(mdl, 'RLGate/1', 'Control/7');
 gt(mdl, 'voice_hold', 'VoiceHold/7');
 dst = 'Thrusters';  if ~vrx, dst = 'MotionModel'; end
 for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('%s/%d', dst, i)); end
@@ -134,7 +146,8 @@ add_gcs(mdl, [1500 700 1640 820], vrx);
 %  36 sb_ok (탐색 부표 인지) 37 orb_dir (선회 방향 +1 시계 -1 반시계) 38 sb_col (본 색 1 빨강 2 초록 3 노랑)
 %  39 dk_bay (지정 표식으로 본 베이, 0 못 봄) 40 dk_conf (그 표 수)
 %  41 voice_hold (가산 F3 음성 정지로 제자리 유지 중 1)
-add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '41', 'Position', [1760 40 1770 900]);
+%  42 rl_act (가산 F4 residual 개입 중 1) 43 rl_dN 44 rl_dE (보정력 북·동 [N])
+add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '44', 'Position', [1760 40 1770 900]);
 add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailDbl'], 'OutDataTypeStr', 'double', ...
           'Position', [1680 120 1720 140]);
 for i = 1:4, L(mdl, sprintf('MissionFSM/%d', i), sprintf('LogMux/%d', i)); end
@@ -163,6 +176,9 @@ fr(mdl, 'sb_col', 'Log');      L(mdl, 'Fr_sb_col_Log/1', 'LogMux/38');
 fr(mdl, 'dk_bay', 'Log');      L(mdl, 'Fr_dk_bay_Log/1', 'LogMux/39');
 fr(mdl, 'dk_conf', 'Log');     L(mdl, 'Fr_dk_conf_Log/1', 'LogMux/40');
 fr(mdl, 'voice_hold', 'Log');  L(mdl, 'Fr_voice_hold_Log/1', 'LogMux/41');
+fr(mdl, 'rl_act', 'Log');      L(mdl, 'Fr_rl_act_Log/1', 'LogMux/42');
+fr(mdl, 'rl_dN', 'Log');       L(mdl, 'Fr_rl_dN_Log/1', 'LogMux/43');
+fr(mdl, 'rl_dE', 'Log');       L(mdl, 'Fr_rl_dE_Log/1', 'LogMux/44');
 add_block('simulink/Sinks/To Workspace', [mdl '/log_tp'], 'VariableName', 'log_tp', ...
           'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [1830 450 1910 480]);
 L(mdl, 'LogMux/1', 'log_tp/1');

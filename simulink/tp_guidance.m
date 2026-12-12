@@ -1,4 +1,4 @@
-function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir] = ...
+function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir, psi_ff] = ...
          tp_guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, ...
                      sb_ok, sb_x, sb_y, sb_col, G)
 %TP_GUIDANCE  mode 별 지령 생성 (Guidance 블록이 부름). 좌표는 전부 NED
@@ -62,6 +62,7 @@ orb_dir = dir_cur;
 % 기본: 제자리 유지
 x_ref = x_n;  y_ref = y_n;  xd_ff = 0;  yd_ff = 0;  psi_ref = psi;  pos_mode = 1;
 tgt_x = x_n;  tgt_y = y_n;
+psi_ff = 0;     % 선수 제어기에 더할 앞당김 [rad] (탐색 선회만, 12-12)
 
 switch round(mode)
     case 1   % GateRun: 게이트 중심 경로를 LOS 로
@@ -160,7 +161,9 @@ switch round(mode)
             % NED 시계방향(theta 증가) 접선 = (-sin th, cos th)
             xd_ff = Vr*cos(th) - Vt*sin(th);
             yd_ff = Vr*sin(th) + Vt*cos(th);
-            psi_ref = chi;  pos_mode = 0;
+            % 12-12: 앞당김 h_lead 는 지령이 아니라 선수 제어기의 적분 앞먹임으로 넘김 (Control/Heading 이 더함)
+            %   동작은 예전(psi_ref = chi)과 같고, psi_ref·D4 플롯은 목표인 부표 방위를 그대로 보여 줌
+            psi_ref = atan2(sin(chi - h_lead), cos(chi - h_lead));  psi_ff = h_lead;  pos_mode = 0;
         else
             dir_lock = true;
             chi = loiter(x_n, y_n, c_x, c_y, G.rd, dir_cur*G.pc);

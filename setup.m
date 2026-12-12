@@ -22,6 +22,10 @@ Ts_ctrl = 0.05;            % 차트·제어 주기 [s] (W08 관례)
 %% 제어 (W06_setup.m 의 8단 NED 전략 값 그대로)
 Kp_ned    = 0.4;            % 위치 오차 -> NED 속도 지령 [1/s]
 V_ned_max = 0.6;            % 위치 mode 속도 지령 크기 한계 [m/s] (횡으로 낼 수 있는 한계 v_max)
+a_cmd_max = 100;            % 추종 mode 속도 지령 변화율 한계 [m/s^2]. 100 = 사실상 끔
+m_ff      = 0;              % 가속도 앞먹임 질량 [kg]. 0 = 끔
+%   12-12 D5 시험: a_cmd_max 1.0 + m_ff 400 이면 D5 0.182~0.186 (기준 0.2 안) 이지만 5회 종료 445.9~464.5 s,
+%   1회 HoldWP2 시간초과 -> 완주·시간 점수를 잃어 기본은 끔 (docs/rep5_results.md 12-12 절)
 Kp_vn = 300;  Ki_vn = 100;  % NED 속도 PI (북·동 같은 게인)
 Kb    = Ki_vn / Kp_vn;      % 안티와인드업 역계산 이득 [1/s] (Astrom 권고 Ti 와 같게)
 Kp_psi = 400; Kd_psi = 200; % 선수각 P-D: N = Kp*ssa(psi_ref - psi) - Kd*r

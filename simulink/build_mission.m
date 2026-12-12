@@ -51,8 +51,8 @@ dly(mdl, 'BayDly',  [760 520 790 545]);
 
 % --- 4. 유도 ----------------------------------------------------------------
 fn(mdl, 'Guidance', [880 60 1040 400], strjoin({
-'function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir] = Guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, sb_ok, sb_x, sb_y, sb_col, G)'
-'[x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir] = tp_guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, sb_ok, sb_x, sb_y, sb_col, G);'
+'function [x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir, psi_ff] = Guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, sb_ok, sb_x, sb_y, sb_col, G)'
+'[x_ref, y_ref, xd_ff, yd_ff, psi_ref, pos_mode, tgt_x, tgt_y, goal_x, goal_y, orb_dir, psi_ff] = tp_guidance(mode, k, bay, x_n, y_n, psi, gate_ok, gate_chi, oa_ok, oa_chi, oa_u, vfh_seen, sb_ok, sb_x, sb_y, sb_col, G);'
 }, newline), {'G'});
 
 % --- 5. 제어 ----------------------------------------------------------------
@@ -121,6 +121,8 @@ fn(mdl, 'RLGate', [1065 440 1115 500], strjoin({
 }, newline), {'G'});
 L(mdl, 'ModeDly/1', 'RLGate/1');  L(mdl, 'HoldCmdDly/1', 'RLGate/2');
 L(mdl, 'RLGate/1', 'Control/7');
+% 12-12: 탐색 선회의 선수 앞당김 (Control/Heading 이 pos_mode 0 일 때만 더함 -> 음성 정지 중에는 저절로 꺼짐)
+L(mdl, 'Guidance/12', 'Control/8');
 gt(mdl, 'voice_hold', 'VoiceHold/7');
 dst = 'Thrusters';  if ~vrx, dst = 'MotionModel'; end
 for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('%s/%d', dst, i)); end

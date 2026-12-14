@@ -63,19 +63,22 @@ nav = {'x_n','y_n','psi','u','v','r'};
 for i = 1:5, fr(mdl, nav{i}, 'Mon'); end      % r 는 Monitor 에 안 씀
 fr(mdl, 'nav_ok', 'Fsm');
 % Monitor 입력: mode k x_n y_n psi u v psi_ref tgt_x tgt_y
-L(mdl, 'ModeDly/1', 'MissionMonitor/1');  L(mdl, 'KDly/1', 'MissionMonitor/2');
+% 12-14: 되돌아오는 신호(지연된 mode·k·bay, Guidance 의 psi_ref·tgt·orb_dir)는 선 대신 태그로 받음 (값은 같음)
+fr(mdl, 'mode_d', 'Mon');  L(mdl, 'Fr_mode_d_Mon/1', 'MissionMonitor/1');
+fr(mdl, 'k_d', 'Mon');     L(mdl, 'Fr_k_d_Mon/1', 'MissionMonitor/2');
 for i = 1:5, L(mdl, ['Fr_' nav{i} '_Mon/1'], sprintf('MissionMonitor/%d', 2 + i)); end
-L(mdl, 'Guidance/5', 'MissionMonitor/8');
-L(mdl, 'Guidance/7', 'MissionMonitor/9');  L(mdl, 'Guidance/8', 'MissionMonitor/10');
-L(mdl, 'Guidance/11', 'MissionMonitor/11');
+fbk = {'psi_ref','tgt_x','tgt_y','orb_dir'};
+for i = 1:4, fr(mdl, fbk{i}, 'Mon'); L(mdl, ['Fr_' fbk{i} '_Mon/1'], sprintf('MissionMonitor/%d', 7 + i)); end
 fr(mdl, 'dk_bay', 'Mon');   L(mdl, 'Fr_dk_bay_Mon/1', 'MissionMonitor/12');
 fr(mdl, 'dk_conf', 'Mon');  L(mdl, 'Fr_dk_conf_Mon/1', 'MissionMonitor/13');
 % FSM 입력: nav_ok gate_cnt at_pt hold_ok align_ok bay_id bay_conf orbit_deg fin_cross
 L(mdl, 'Fr_nav_ok_Fsm/1', 'MissionFSM/1');
 for i = 1:8, L(mdl, sprintf('MissionMonitor/%d', i), sprintf('MissionFSM/%d', 1 + i)); end
 L(mdl, 'MissionFSM/2', 'ModeDly/1');  L(mdl, 'MissionFSM/3', 'KDly/1');  L(mdl, 'MissionFSM/4', 'BayDly/1');
+gt(mdl, 'mode_d', 'ModeDly/1');  gt(mdl, 'k_d', 'KDly/1');  gt(mdl, 'bay_d', 'BayDly/1');
 % Guidance 입력: mode k bay x_n y_n psi
-L(mdl, 'ModeDly/1', 'Guidance/1');  L(mdl, 'KDly/1', 'Guidance/2');  L(mdl, 'BayDly/1', 'Guidance/3');
+dlt = {'mode_d','k_d','bay_d'};
+for i = 1:3, fr(mdl, dlt{i}, 'Gd'); L(mdl, ['Fr_' dlt{i} '_Gd/1'], sprintf('Guidance/%d', i)); end
 for i = 1:3, fr(mdl, nav{i}, 'Gd'); L(mdl, ['Fr_' nav{i} '_Gd/1'], sprintf('Guidance/%d', 3 + i)); end
 fr(mdl, 'gate_ok', 'Gd');   L(mdl, 'Fr_gate_ok_Gd/1', 'Guidance/7');
 fr(mdl, 'gate_chi', 'Gd');  L(mdl, 'Fr_gate_chi_Gd/1', 'Guidance/8');
@@ -84,6 +87,7 @@ for i = 1:4, fr(mdl, oat{i}, 'Gd'); L(mdl, ['Fr_' oat{i} '_Gd/1'], sprintf('Guid
 sbt = {'sb_ok','sb_x','sb_y','sb_col'};
 for i = 1:4, fr(mdl, sbt{i}, 'Gd'); L(mdl, ['Fr_' sbt{i} '_Gd/1'], sprintf('Guidance/%d', 12 + i)); end
 gt(mdl, 'orb_dir', 'Guidance/11');
+gt(mdl, 'tgt_x', 'Guidance/7');  gt(mdl, 'tgt_y', 'Guidance/8');
 gt(mdl, 'goal_x', 'Guidance/9');  gt(mdl, 'goal_y', 'Guidance/10');
 % 12-02 가산 F3: 음성 "정지" -> 제자리 유지. GCS 출력 llm_cmd(5) = ai_flags 의 비트 3(값 4)이 켜지면
 %   켜진 순간의 위치·선수각을 잡아 위치 유지(pos_mode 1). 꺼지면 유도 출력을 그대로 넘김 (기본: 늘 꺼짐)
@@ -105,7 +109,8 @@ add_block('simulink/Signal Routing/From', [mdl '/Fr_llm_cmd_Hold'], 'GotoTag', '
           'Position', [960 430 1010 445]);
 add_block('simulink/Discrete/Unit Delay', [mdl '/HoldCmdDly'], 'SampleTime', 'Ts_ctrl', 'InitialCondition', '0', ...
           'Position', [1025 430 1050 450]);
-L(mdl, 'Fr_llm_cmd_Hold/1', 'HoldCmdDly/1');  L(mdl, 'HoldCmdDly/1', 'VoiceHold/7');
+L(mdl, 'Fr_llm_cmd_Hold/1', 'HoldCmdDly/1');  gt(mdl, 'llm_cmd_d', 'HoldCmdDly/1');
+fr(mdl, 'llm_cmd_d', 'Hold');  L(mdl, 'Fr_llm_cmd_d_Hold/1', 'VoiceHold/7');
 for i = 1:3, fr(mdl, nav{i}, 'Hold'); L(mdl, ['Fr_' nav{i} '_Hold/1'], sprintf('VoiceHold/%d', 7 + i)); end
 for i = 1:6, L(mdl, sprintf('Guidance/%d', i), sprintf('VoiceHold/%d', i)); end
 for i = 1:6, L(mdl, sprintf('VoiceHold/%d', i), sprintf('Control/%d', i)); end
@@ -119,7 +124,8 @@ fn(mdl, 'RLGate', [1065 440 1115 500], strjoin({
 '    rl_on = 1;'
 'end'
 }, newline), {'G'});
-L(mdl, 'ModeDly/1', 'RLGate/1');  L(mdl, 'HoldCmdDly/1', 'RLGate/2');
+fr(mdl, 'mode_d', 'RL');  L(mdl, 'Fr_mode_d_RL/1', 'RLGate/1');
+fr(mdl, 'llm_cmd_d', 'RL');  L(mdl, 'Fr_llm_cmd_d_RL/1', 'RLGate/2');
 L(mdl, 'RLGate/1', 'Control/7');
 % 12-12: 탐색 선회의 선수 앞당김 (Control/Heading 이 pos_mode 0 일 때만 더함 -> 음성 정지 중에는 저절로 꺼짐)
 L(mdl, 'Guidance/12', 'Control/8');

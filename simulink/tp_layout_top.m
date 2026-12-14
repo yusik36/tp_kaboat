@@ -1,79 +1,122 @@
 function tp_layout_top(mdl)
 %TP_LAYOUT_TOP  가제보판 최상위 블록 배치 (12-14 선 정리)
 %   build_mission('vrx') 끝에서 부름. 블록 위치만 바꾸고 선은 다시 그림 (연결·동작은 그대로)
-%   만든 방법: MathWorks 레이아웃 엔진(model_edit full)으로 정리한 뒤 태그·입력 블록 자리를 손봄
-P = {
-    'AvoidIn', [440 1363 580 1463]
-    'BayDly', [805 652 835 678]
-    'BuoyIn', [640 1363 780 1463]
-    'Control', [1405 400 1565 745]
-    'DockIn', [840 1363 980 1463]
-    'FailTag', [770 725 810 745]
-    'FinishStop', [1440 1363 1580 1463]
-    'Fr_dk_bay_Mon', [80 757 140 773]
-    'Fr_dk_conf_Mon', [80 787 140 803]
-    'Fr_gate_chi_Gd', [790 1017 850 1033]
-    'Fr_gate_ok_Gd', [790 987 850 1003]
-    'Fr_llm_cmd_Hold', [795 582 845 598]
-    'Fr_nav_ok_Fsm', [310 357 370 373]
-    'Fr_oa_chi_Gd', [790 1077 850 1093]
-    'Fr_oa_ok_Gd', [790 1047 850 1063]
-    'Fr_oa_u_Gd', [790 1107 850 1123]
-    'Fr_psi_Gd', [790 957 850 973]
-    'Fr_psi_Hold', [1025 702 1085 718]
-    'Fr_psi_Mon', [80 547 140 563]
-    'Fr_sb_col_Gd', [790 1257 850 1273]
-    'Fr_sb_ok_Gd', [790 1167 850 1183]
-    'Fr_sb_x_Gd', [790 1197 850 1213]
-    'Fr_sb_y_Gd', [790 1227 850 1243]
-    'Fr_u_Mon', [80 577 140 593]
-    'Fr_v_Mon', [80 607 140 623]
-    'Fr_vfh_seen_Gd', [790 1137 850 1153]
-    'Fr_x_n_Gd', [790 897 850 913]
-    'Fr_x_n_Hold', [1025 632 1085 648]
-    'Fr_x_n_Mon', [80 487 140 503]
-    'Fr_y_n_Gd', [790 927 850 943]
-    'Fr_y_n_Hold', [1025 667 1085 683]
-    'Fr_y_n_Mon', [80 517 140 533]
-    'GCS', [1040 1363 1180 1463]
-    'GateIn', [240 1363 380 1463]
-    'Go_FB', [1680 682 1740 698]
-    'Go_FL', [1680 362 1740 378]
-    'Go_FR', [1680 652 1740 668]
-    'Go_align_ok', [575 822 635 838]
-    'Go_at_pt', [575 277 635 293]
-    'Go_bay', [860 688 920 704]
-    'Go_fail', [840 727 900 743]
-    'Go_fin_cross', [575 967 635 983]
-    'Go_gate_cnt', [575 207 635 223]
-    'Go_goal_x', [1275 1132 1335 1148]
-    'Go_goal_y', [1275 1172 1335 1188]
-    'Go_hold_ok', [575 352 635 368]
-    'Go_k', [860 533 920 549]
-    'Go_mode', [790 427 850 443]
-    'Go_orb_dir', [1275 1212 1335 1228]
-    'Go_orbit_deg', [575 897 635 913]
-    'Go_pos_mode', [1275 1012 1335 1028]
-    'Go_psi_ref', [1275 972 1335 988]
-    'Go_seg', [790 357 850 373]
-    'Go_voice_hold', [1455 802 1515 818]
-    'Go_x_ref', [1275 307 1335 323]
-    'Go_y_ref', [1275 852 1335 868]
-    'Guidance', [975 807 1135 1273]
-    'HoldCmdDly', [1045 580 1070 600]
-    'KDly', [805 497 835 523]
-    'Logger', [1240 1363 1380 1463]
-    'MissionFSM', [515 422 695 768]
-    'MissionMonitor', [260 427 420 803]
-    'ModeDly', [805 102 835 128]
-    'Navigation', [40 1363 180 1463]
-    'RLGate', [1280 100 1335 160]
-    'Thrusters', [1640 435 1780 595]
-    'VoiceHold', [1270 379 1340 726]
-};
-for i = 1:size(P, 1)
-    b = [mdl '/' P{i, 1}];
-    if getSimulinkBlockHandle(b) > 0, set_param(b, 'Position', P{i, 2}); end
+%
+%   규칙
+%     1. 본 흐름 MissionMonitor -> MissionFSM -> 지연 -> Guidance -> VoiceHold -> Control -> Thrusters 를
+%        왼쪽에서 오른쪽 한 줄로 놓고, 이어지는 포트끼리 높이를 맞춤 (선이 꺾이지 않게)
+%     2. From 은 받는 포트 바로 왼쪽, Goto 는 보내는 포트 바로 오른쪽
+%        (보내는 포트가 다른 블록에도 이어지면 그 선 바로 아래에 매닮)
+%     3. 포트가 없는 블록(ROS 입력, GCS, Logger, FinishStop)은 맨 아래 한 줄
+
+top = 100;
+put(mdl, 'MissionMonitor', [260 top 420 top + 390]);
+% FSM 입력 2..9 를 Monitor 출력 1..8 높이에 맞춤
+align(mdl, 'MissionMonitor', 1:8, 'MissionFSM', 2:9, 620, 160);
+% 지연 블록은 FSM 출력 mode·k·bay 높이에
+fy = portY(mdl, 'MissionFSM', 'out');
+put(mdl, 'ModeDly', [900 fy(2)-13 930 fy(2)+13]);
+put(mdl, 'KDly',    [900 fy(3)-13 930 fy(3)+13]);
+put(mdl, 'BayDly',  [900 fy(4)-13 930 fy(4)+13]);
+put(mdl, 'FailTag', [900 fy(5)-10 940 fy(5)+10]);
+
+put(mdl, 'Guidance', [1180 top 1340 top + 480]);
+align(mdl, 'Guidance', 1:6, 'VoiceHold', 1:6, 1620, 70);
+align(mdl, 'VoiceHold', 1:6, 'Control', 1:6, 1860, 160);
+cy = portY(mdl, 'Control', 'out');
+align(mdl, 'Control', 1:3, 'Thrusters', 1:3, 2120, 140);
+vb = blk(mdl, 'VoiceHold');
+put(mdl, 'RLGate', [1620 vb(4)+60 1690 vb(4)+120]);
+
+% 태그
+B = find_system(mdl, 'SearchDepth', 1, 'Type', 'Block');
+for i = 1:numel(B)
+    t = get_param(B{i}, 'BlockType');
+    ph = get_param(B{i}, 'PortHandles');
+    if strcmp(t, 'From')
+        ln = get_param(ph.Outport, 'Line');
+        if ln == -1, continue; end
+        d = get_param(ln, 'DstPortHandle'); d = d(d ~= -1);
+        if isempty(d), continue; end
+        p = get_param(d(1), 'Position');
+        w = tagw(B{i});
+        set_param(B{i}, 'Position', [p(1)-35-w p(2)-8 p(1)-35 p(2)+8]);
+    elseif strcmp(t, 'Goto')
+        ln = get_param(ph.Inport, 'Line');
+        if ln == -1, continue; end
+        s = get_param(ln, 'SrcPortHandle');
+        p = get_param(s, 'Position');
+        w = tagw(B{i});
+        n = numel(get_param(get_param(s, 'Line'), 'DstPortHandle'));
+        if n <= 1
+            set_param(B{i}, 'Position', [p(1)+35 p(2)-8 p(1)+35+w p(2)+8]);
+        else
+            set_param(B{i}, 'Position', [p(1)+45 p(2)+6 p(1)+45+w p(2)+22]);
+        end
+    end
+end
+% FailTag 뒤 Goto 는 같은 줄에, 음성 명령 지연은 그 아래 줄에
+f = blk(mdl, 'FailTag');
+yh = f(4) + 60;
+put(mdl, 'Fr_llm_cmd_Hold', [800 yh-8 880 yh+8]);
+put(mdl, 'HoldCmdDly', [900 yh-13 930 yh+13]);
+g = blk(mdl, 'Go_llm_cmd_d');
+put(mdl, 'Go_llm_cmd_d', [960 yh-8 960+(g(3)-g(1)) yh+8]);
+gf = blk(mdl, 'Go_fail');
+set_param([mdl '/Go_fail'], 'Position', [f(3)+30 (f(2)+f(4))/2-8 f(3)+30+(gf(3)-gf(1)) (f(2)+f(4))/2+8]);
+
+% 포트 없는 블록은 맨 아래 한 줄
+yb = 0;
+for i = 1:numel(B)
+    p = get_param(B{i}, 'Position');
+    pc = get_param(B{i}, 'Ports');
+    if sum(pc(1:2)) > 0, yb = max(yb, p(4)); end
+end
+free = {'Navigation','GateIn','AvoidIn','BuoyIn','DockIn','GCS','Logger','FinishStop'};
+x = 260;
+for i = 1:numel(free)
+    if getSimulinkBlockHandle([mdl '/' free{i}]) > 0
+        put(mdl, free{i}, [x yb+80 x+140 yb+180]);
+        x = x + 230;
+    end
 end
 Simulink.BlockDiagram.routeLine(find_system(mdl, 'SearchDepth', 1, 'FindAll', 'on', 'Type', 'line'));
+end
+
+function put(mdl, name, p)
+b = [mdl '/' name];
+if getSimulinkBlockHandle(b) > 0, set_param(b, 'Position', round(p)); end
+end
+
+function p = blk(mdl, name)
+p = get_param([mdl '/' name], 'Position');
+end
+
+function y = portY(mdl, name, kind)
+ph = get_param([mdl '/' name], 'PortHandles');
+if strcmp(kind, 'out'), h = ph.Outport; else, h = ph.Inport; end
+y = arrayfun(@(k) get_param(h(k), 'Position') * [0; 1], 1:numel(h));
+end
+
+function align(mdl, src, si, dst, di, x, w)
+% dst 의 입력 di 가 src 의 출력 si 높이에 오도록 dst 높이·위치를 정함
+b = [mdl '/' dst];
+if getSimulinkBlockHandle(b) <= 0, return; end
+sy = portY(mdl, src, 'out'); sy = sy(si);
+h = 300;
+for it = 1:3
+    set_param(b, 'Position', round([x 100 x+w 100+h]));
+    dy = portY(mdl, dst, 'in'); dy = dy(di);
+    if numel(si) > 1
+        h = h * (sy(end) - sy(1)) / (dy(end) - dy(1));
+    end
+end
+set_param(b, 'Position', round([x 100 x+w 100+h]));
+dy = portY(mdl, dst, 'in');
+off = sy(1) - dy(di(1));
+set_param(b, 'Position', round([x 100+off x+w 100+off+h]));
+end
+
+function w = tagw(b)
+w = max(50, 8 * numel(get_param(b, 'GotoTag')) + 24);
 end

@@ -187,7 +187,10 @@ fcn(ss, 'CmdBody', [620 400 740 500], strjoin({
 'u_cmd =  xd_cmd*cos(psi) + yd_cmd*sin(psi);'
 'v_cmd = -xd_cmd*sin(psi) + yd_cmd*cos(psi);'
 }, newline));
-L(ss, 'Outer/1', 'CmdBody/1');  L(ss, 'Outer/2', 'CmdBody/2');  L(ss, 'Fr_psi/1', 'CmdBody/3');
+% 12-14: 기록용이라 Outer 출력선 대신 xd_cmd·yd_cmd 태그로 받음 (값은 같음, 선 정리)
+add_block('simulink/Signal Routing/From', [ss '/Fr_xd_cmd'], 'GotoTag', 'xd_cmd', 'Position', [520 400 580 420]);
+add_block('simulink/Signal Routing/From', [ss '/Fr_yd_cmd'], 'GotoTag', 'yd_cmd', 'Position', [520 440 580 460]);
+L(ss, 'Fr_xd_cmd/1', 'CmdBody/1');  L(ss, 'Fr_yd_cmd/1', 'CmdBody/2');  L(ss, 'Fr_psi/1', 'CmdBody/3');
 gto(ss, 'u_cmd', 'CmdBody/1', [800 400]);
 gto(ss, 'v_cmd', 'CmdBody/2', [800 450]);
 gto(ss, 'xd_cmd', 'Outer/1', [420 420]);
@@ -198,6 +201,25 @@ gto(ss, 'tauN', 'Heading/1', [800 620]);
 gto(ss, 'rl_dN', 'Residual/1', [700 760]);
 gto(ss, 'rl_dE', 'Residual/2', [700 810]);
 gto(ss, 'rl_act', 'Residual/3', [700 860]);
+
+% 12-14: From 하나가 여러 블록으로 갈라지면 받는 블록마다 From 을 따로 둠 (선 정리, 값은 같음)
+F = find_system(ss, 'SearchDepth', 1, 'BlockType', 'From');
+for i = 1:numel(F)
+    ph = get_param(F{i}, 'PortHandles');
+    ln = get_param(ph.Outport, 'Line');
+    if ln == -1, continue; end
+    d = get_param(ln, 'DstPortHandle');  d = d(d ~= -1);
+    if numel(d) < 2, continue; end
+    delete_line(ln);
+    add_line(ss, ph.Outport, d(1), 'autorouting', 'on');
+    for j = 2:numel(d)
+        nb = sprintf('%s_%d', F{i}, j);
+        add_block('simulink/Signal Routing/From', nb, 'GotoTag', get_param(F{i}, 'GotoTag'), ...
+                  'Position', get_param(F{i}, 'Position') + [0 25*j 0 25*j]);
+        p2 = get_param(nb, 'PortHandles');
+        add_line(ss, p2.Outport, d(j), 'autorouting', 'on');
+    end
+end
 end
 
 function fcn(ss, name, p, code)

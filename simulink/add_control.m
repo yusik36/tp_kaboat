@@ -97,10 +97,11 @@ fcn(ss, 'ToNED', [200 460 330 560], strjoin({
 L(ss, 'Fr_u/1', 'ToNED/1');  L(ss, 'Fr_v/1', 'ToNED/2');  L(ss, 'Fr_psi/1', 'ToNED/3');
 
 % --- 속도 PI (북·동) -------------------------------------------------------
-add_block('simulink/Math Operations/Sum', [ss '/ErrXd'], 'Inputs', '+-', 'Position', [420 60 440 80]);
-add_block('simulink/Math Operations/Sum', [ss '/ErrYd'], 'Inputs', '+-', 'Position', [420 160 440 180]);
-L(ss, 'Outer/1', 'ErrXd/1');  L(ss, 'ToNED/1', 'ErrXd/2');
-L(ss, 'Outer/2', 'ErrYd/1');  L(ss, 'ToNED/2', 'ErrYd/2');
+add_block('simulink/Math Operations/Sum', [ss '/ErrXd'], 'Inputs', '-+|', 'Position', [420 60 440 80]);
+add_block('simulink/Math Operations/Sum', [ss '/ErrYd'], 'Inputs', '-+|', 'Position', [420 160 440 180]);
+% 12-14: 선 정리용 포트 순서 (-: 위에서 들어오는 측정, +: 왼쪽 지령). 값은 지령 - 측정 그대로
+L(ss, 'ToNED/1', 'ErrXd/1');  L(ss, 'Outer/1', 'ErrXd/2');
+L(ss, 'ToNED/2', 'ErrYd/1');  L(ss, 'Outer/2', 'ErrYd/2');
 pid(ss, 'PI_xd', [480 50 560 90]);
 pid(ss, 'PI_yd', [480 150 560 190]);
 L(ss, 'ErrXd/1', 'PI_xd/1');  L(ss, 'ErrYd/1', 'PI_yd/1');
@@ -149,13 +150,13 @@ L(ss, 'Fr_u/1', 'Residual/6');   L(ss, 'Fr_v/1', 'Residual/7');
 L(ss, 'psi_ref/1', 'Residual/8'); L(ss, 'Fr_r/1', 'Residual/9');   L(ss, 'rl_on/1', 'Residual/10');
 add_block('simulink/Math Operations/Sum', [ss '/AddN'], 'Inputs', '+++', 'Position', [585 55 600 85]);
 add_block('simulink/Math Operations/Sum', [ss '/AddE'], 'Inputs', '+++', 'Position', [585 155 600 185]);
-L(ss, 'PI_xd/1', 'AddN/1');  L(ss, 'Residual/1', 'AddN/2');
-L(ss, 'PI_yd/1', 'AddE/1');  L(ss, 'Residual/2', 'AddE/2');
+L(ss, 'PI_xd/1', 'AddN/1');  L(ss, 'Residual/1', 'AddN/3');   % 12-14: 2번은 앞먹임, 3번은 residual (선 정리)
+L(ss, 'PI_yd/1', 'AddE/1');  L(ss, 'Residual/2', 'AddE/3');
 % 12-12 (D5): 가속도 앞먹임 m_ff * a (추종 mode 만, Outer 가 냄)
 add_block('simulink/Math Operations/Gain', [ss '/FF_N'], 'Gain', 'm_ff', 'Position', [480 110 520 130]);
 add_block('simulink/Math Operations/Gain', [ss '/FF_E'], 'Gain', 'm_ff', 'Position', [480 210 520 230]);
 L(ss, 'Outer/3', 'FF_N/1');  L(ss, 'Outer/4', 'FF_E/1');
-L(ss, 'FF_N/1', 'AddN/3');   L(ss, 'FF_E/1', 'AddE/3');
+L(ss, 'FF_N/1', 'AddN/2');   L(ss, 'FF_E/1', 'AddE/2');
 L(ss, 'AddN/1', 'ToBody/1');  L(ss, 'AddE/1', 'ToBody/2');  L(ss, 'Fr_psi/1', 'ToBody/3');
 
 fcn(ss, 'Alloc', [820 50 960 260], strjoin({
@@ -218,6 +219,30 @@ for i = 1:numel(F)
                   'Position', get_param(F{i}, 'Position') + [0 25*j 0 25*j]);
         p2 = get_param(nb, 'PortHandles');
         add_line(ss, p2.Outport, d(j), 'autorouting', 'on');
+    end
+end
+
+% 12-14: 입력 포트도 여러 블록으로 갈라지면 포트 옆에 local Goto 를 두고 받는 블록마다 From
+%        (최상위에 같은 이름의 global Goto 가 있어서 local 로 둠)
+P = find_system(ss, 'SearchDepth', 1, 'BlockType', 'Inport');
+for i = 1:numel(P)
+    ph = get_param(P{i}, 'PortHandles');
+    ln = get_param(ph.Outport, 'Line');
+    if ln == -1, continue; end
+    d = get_param(ln, 'DstPortHandle');  d = d(d ~= -1);
+    if numel(d) < 2, continue; end
+    tag = get_param(P{i}, 'Name');
+    delete_line(ln);
+    p0 = get_param(P{i}, 'Position');
+    add_block('simulink/Signal Routing/Goto', [ss '/Go_in_' tag], 'GotoTag', tag, 'TagVisibility', 'local', ...
+              'Position', [p0(3)+40 p0(2) p0(3)+110 p0(4)]);
+    pg = get_param([ss '/Go_in_' tag], 'PortHandles');
+    add_line(ss, ph.Outport, pg.Inport, 'autorouting', 'on');
+    for j = 1:numel(d)
+        nb = sprintf('%s/Fr_in_%s_%d', ss, tag, j);
+        add_block('simulink/Signal Routing/From', nb, 'GotoTag', tag, 'Position', p0 + [0 25*j 0 25*j]);
+        pf = get_param(nb, 'PortHandles');
+        add_line(ss, pf.Outport, d(j), 'autorouting', 'on');
     end
 end
 end

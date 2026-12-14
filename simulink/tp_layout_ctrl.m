@@ -63,6 +63,8 @@ for i = 1:numel(B)
     end
 end
 Simulink.BlockDiagram.routeLine(find_system(ss, 'SearchDepth', 1, 'FindAll', 'on', 'Type', 'line'));
+% 12-14 사용자 손 정리본 위치로 덮어씀 (표에 없는 새 블록만 위 규칙 배치로 남음)
+if exist('tp_pos_ctrl', 'file'), tp_apply_pos(ss, tp_pos_ctrl(), tp_lines_ctrl()); end
 end
 
 function put(ss, name, p)

@@ -60,7 +60,7 @@ add_control(mdl, [1140 60 1300 400]);
 
 % --- 배선 -------------------------------------------------------------------
 nav = {'x_n','y_n','psi','u','v','r'};
-for i = 1:6, fr(mdl, nav{i}, 'Mon'); end
+for i = 1:5, fr(mdl, nav{i}, 'Mon'); end      % r 는 Monitor 에 안 씀
 fr(mdl, 'nav_ok', 'Fsm');
 % Monitor 입력: mode k x_n y_n psi u v psi_ref tgt_x tgt_y
 L(mdl, 'ModeDly/1', 'MissionMonitor/1');  L(mdl, 'KDly/1', 'MissionMonitor/2');
@@ -149,56 +149,51 @@ add_gcs(mdl, [1500 700 1640 820], vrx);
 %  39 dk_bay (지정 표식으로 본 베이, 0 못 봄) 40 dk_conf (그 표 수)
 %  41 voice_hold (가산 F3 음성 정지로 제자리 유지 중 1)
 %  42 rl_act (가산 F4 residual 개입 중 1) 43 rl_dN 44 rl_dE (보정력 북·동 [N])
-add_block('simulink/Signal Routing/Mux', [mdl '/LogMux'], 'Inputs', '44', 'Position', [1760 40 1770 900]);
-add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FailDbl'], 'OutDataTypeStr', 'double', ...
-          'Position', [1680 120 1720 140]);
-for i = 1:4, L(mdl, sprintf('MissionFSM/%d', i), sprintf('LogMux/%d', i)); end
-L(mdl, 'MissionFSM/5', 'FailDbl/1');  L(mdl, 'FailDbl/1', 'LogMux/5');
-for i = 1:6, fr(mdl, nav{i}, 'Log'); L(mdl, ['Fr_' nav{i} '_Log/1'], sprintf('LogMux/%d', 5 + i)); end
-L(mdl, 'Guidance/1', 'LogMux/12');  L(mdl, 'Guidance/2', 'LogMux/13');  L(mdl, 'Guidance/5', 'LogMux/14');
-fr(mdl, 'u_cmd', 'Log');  L(mdl, 'Fr_u_cmd_Log/1', 'LogMux/15');
-fr(mdl, 'v_cmd', 'Log');  L(mdl, 'Fr_v_cmd_Log/1', 'LogMux/16');
-for i = 1:3, L(mdl, sprintf('Control/%d', i), sprintf('LogMux/%d', 16 + i)); end
-L(mdl, 'MissionMonitor/1', 'LogMux/20');  L(mdl, 'MissionMonitor/2', 'LogMux/21');
-L(mdl, 'MissionMonitor/3', 'LogMux/22');  L(mdl, 'MissionMonitor/4', 'LogMux/23');
-L(mdl, 'MissionMonitor/7', 'LogMux/24');  L(mdl, 'MissionMonitor/8', 'LogMux/25');
-L(mdl, 'Guidance/6', 'LogMux/26');
-fr(mdl, 'nav_ok', 'Log');  L(mdl, 'Fr_nav_ok_Log/1', 'LogMux/27');
-fr(mdl, 'x_true', 'Log');  L(mdl, 'Fr_x_true_Log/1', 'LogMux/28');
-fr(mdl, 'y_true', 'Log');  L(mdl, 'Fr_y_true_Log/1', 'LogMux/29');
-fr(mdl, 'contacts', 'Log');  L(mdl, 'Fr_contacts_Log/1', 'LogMux/30');
-fr(mdl, 'gate_ok', 'Log');     L(mdl, 'Fr_gate_ok_Log/1', 'LogMux/31');
-fr(mdl, 'gate_npass', 'Log');  L(mdl, 'Fr_gate_npass_Log/1', 'LogMux/32');
-fr(mdl, 'gate_state', 'Log');  L(mdl, 'Fr_gate_state_Log/1', 'LogMux/33');
-fr(mdl, 'oa_ok', 'Log');       L(mdl, 'Fr_oa_ok_Log/1', 'LogMux/34');
-fr(mdl, 'vfh_seen', 'Log');    L(mdl, 'Fr_vfh_seen_Log/1', 'LogMux/35');
-fr(mdl, 'sb_ok', 'Log');       L(mdl, 'Fr_sb_ok_Log/1', 'LogMux/36');
-fr(mdl, 'orb_dir', 'Log');     L(mdl, 'Fr_orb_dir_Log/1', 'LogMux/37');
-fr(mdl, 'sb_col', 'Log');      L(mdl, 'Fr_sb_col_Log/1', 'LogMux/38');
-fr(mdl, 'dk_bay', 'Log');      L(mdl, 'Fr_dk_bay_Log/1', 'LogMux/39');
-fr(mdl, 'dk_conf', 'Log');     L(mdl, 'Fr_dk_conf_Log/1', 'LogMux/40');
-fr(mdl, 'voice_hold', 'Log');  L(mdl, 'Fr_voice_hold_Log/1', 'LogMux/41');
-fr(mdl, 'rl_act', 'Log');      L(mdl, 'Fr_rl_act_Log/1', 'LogMux/42');
-fr(mdl, 'rl_dN', 'Log');       L(mdl, 'Fr_rl_dN_Log/1', 'LogMux/43');
-fr(mdl, 'rl_dE', 'Log');       L(mdl, 'Fr_rl_dE_Log/1', 'LogMux/44');
-add_block('simulink/Sinks/To Workspace', [mdl '/log_tp'], 'VariableName', 'log_tp', ...
-          'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [1830 450 1910 480]);
-L(mdl, 'LogMux/1', 'log_tp/1');
+% 12-14: 기록과 종료 판정을 서브시스템으로 묶음 (최상위 선 정리). 열 순서·값은 그대로
+%   LogMux 로 바로 가던 선을 전부 태그로 바꿔서 최상위에는 Logger 블록 하나만 남김
+gt(mdl, 'gate_cnt', 'MissionMonitor/1');  gt(mdl, 'at_pt', 'MissionMonitor/2');
+gt(mdl, 'hold_ok', 'MissionMonitor/3');   gt(mdl, 'align_ok', 'MissionMonitor/4');
+gt(mdl, 'fin_cross', 'MissionMonitor/8');
+cols = {'seg','mode','k','bay','fail','x_n','y_n','psi','u','v','r','x_ref','y_ref','psi_ref', ...
+        'u_cmd','v_cmd','FL','FR','FB','gate_cnt','at_pt','hold_ok','align_ok','orbit_deg', ...
+        'fin_cross','pos_mode','nav_ok','x_true','y_true','contacts','gate_ok','gate_npass', ...
+        'gate_state','oa_ok','vfh_seen','sb_ok','orb_dir','sb_col','dk_bay','dk_conf', ...
+        'voice_hold','rl_act','rl_dN','rl_dE'};
+lg = [mdl '/Logger'];
+add_block('built-in/Subsystem', lg, 'Position', [1500 860 1640 960]);
+add_block('simulink/Signal Routing/Mux', [lg '/LogMux'], 'Inputs', '44', ...
+          'Position', [300 20 310 20 + 30*44]);
+for i = 1:numel(cols)
+    yy = 20 + 30*(i - 1) + 15;
+    add_block('simulink/Signal Routing/From', sprintf('%s/Fr_%d', lg, i), 'GotoTag', cols{i}, ...
+              'Position', [120 yy-8 200 yy+8]);
+    L(lg, sprintf('Fr_%d/1', i), sprintf('LogMux/%d', i));
+end
+add_block('simulink/Sinks/To Workspace', [lg '/log_tp'], 'VariableName', 'log_tp', ...
+          'SaveFormat', 'Timeseries', 'SampleTime', 'Ts_ctrl', 'Position', [380 650 460 680]);
+L(lg, 'LogMux/1', 'log_tp/1');
 
 % 종료 상태(seg 7)에 들어가고 10 s 뒤 멈춤
-add_block('simulink/Sources/Constant', [mdl '/Seven'], 'Value', '7', 'Position', [520 600 560 620]);
-add_block('simulink/Logic and Bit Operations/Relational Operator', [mdl '/IsFin'], 'Operator', '>=', ...
-          'Position', [600 590 630 630]);
-add_block('simulink/Discrete/Discrete-Time Integrator', [mdl '/FinTime'], 'SampleTime', 'Ts_ctrl', ...
-          'Position', [680 590 720 630]);
-add_block('simulink/Logic and Bit Operations/Compare To Constant', [mdl '/After10'], 'relop', '>=', 'const', '10', ...
-          'Position', [760 590 800 630]);
-add_block('simulink/Sinks/Stop Simulation', [mdl '/Stop'], 'Position', [860 595 890 625]);
-add_block('simulink/Signal Attributes/Data Type Conversion', [mdl '/FinDbl'], 'OutDataTypeStr', 'double', ...
-          'Position', [640 650 670 670]);
-L(mdl, 'MissionFSM/1', 'IsFin/1');  L(mdl, 'Seven/1', 'IsFin/2');
-L(mdl, 'IsFin/1', 'FinDbl/1');  L(mdl, 'FinDbl/1', 'FinTime/1');
-L(mdl, 'FinTime/1', 'After10/1');  L(mdl, 'After10/1', 'Stop/1');
+fs = [mdl '/FinishStop'];
+add_block('built-in/Subsystem', fs, 'Position', [1700 860 1800 960]);
+add_block('simulink/Signal Routing/From', [fs '/Fr_seg'], 'GotoTag', 'seg', 'Position', [40 40 100 60]);
+add_block('simulink/Sources/Constant', [fs '/Seven'], 'Value', '7', 'Position', [40 90 80 110]);
+add_block('simulink/Logic and Bit Operations/Relational Operator', [fs '/IsFin'], 'Operator', '>=', ...
+          'Position', [140 40 170 80]);
+add_block('simulink/Signal Attributes/Data Type Conversion', [fs '/FinDbl'], 'OutDataTypeStr', 'double', ...
+          'Position', [210 50 250 70]);
+add_block('simulink/Discrete/Discrete-Time Integrator', [fs '/FinTime'], 'SampleTime', 'Ts_ctrl', ...
+          'Position', [290 40 330 80]);
+add_block('simulink/Logic and Bit Operations/Compare To Constant', [fs '/After10'], 'relop', '>=', 'const', '10', ...
+          'Position', [370 40 410 80]);
+add_block('simulink/Sinks/Stop Simulation', [fs '/Stop'], 'Position', [460 45 490 75]);
+L(fs, 'Fr_seg/1', 'IsFin/1');  L(fs, 'Seven/1', 'IsFin/2');
+L(fs, 'IsFin/1', 'FinDbl/1');  L(fs, 'FinDbl/1', 'FinTime/1');
+L(fs, 'FinTime/1', 'After10/1');  L(fs, 'After10/1', 'Stop/1');
+
+% 12-14: 정리해 둔 블록 배치를 입힘 (위치만, 연결·동작은 그대로)
+if exist('tp_layout_ctrl', 'file'), tp_layout_ctrl([mdl '/Control']); end
+if vrx && exist('tp_layout_top', 'file'), tp_layout_top(mdl); end
 
 f = fullfile(here, [mdl '.slx']);
 try

@@ -388,3 +388,55 @@ def process(xyz, T_base_lidar, bgr=None, K=None, T_base_cam=None, p=P):
         label_colors(cands, bgr, K, T_base_cam, p)
     gates = ahead(pair_gates(cands, p))
     return cands, gates, pick_target(gates, p, cands=cands)
+
+
+# ── 디버그 그림 (발표·녹화용. 계산에는 안 씀) ──────────────────────────────
+
+def draw_overlay(bgr, cands, gates, tgt, K, T_base_cam):
+    """계산 결과를 카메라 화면에 그림. AMET 피지카 화면처럼 통로가 보이게 함.
+    부표 상자 = 라이다 위치를 투영(색 = 붙은 이름표), 파랑 선 = 게이트 band(지나갈 수 있는 폭),
+    하늘색 = 이웃 band 사이 통로, 보라 = 배 -> 목표점. 가상 게이트(한쪽 부표 추론)는 주황"""
+    img = bgr.copy()
+
+    def gnd(x, y):
+        q = project((x, y, 0.0), K, T_base_cam)
+        if q is None:
+            return None
+        return (int(round(q[0])), int(round(q[1])))
+
+    for c in cands:
+        if c.get('big'):
+            continue
+        top = project((c['x'], c['y'], 1.6), K, T_base_cam)
+        bot = project((c['x'], c['y'], 0.0), K, T_base_cam)
+        if top is None or bot is None:
+            continue
+        rad = int(K[0][0] * BUOY_R / top[2])
+        col = {'red': (0, 0, 255), 'green': (0, 200, 0)}.get(c['color'], (200, 200, 200))
+        cv2.rectangle(img, (int(top[0] - rad), int(top[1])), (int(top[0] + rad), int(bot[1])), col, 2)
+
+    ends = []
+    for g in sorted([g for g in gates if g['c'][0] > 0.5], key=lambda g: g['c'][0]):
+        e1, e2 = g['c'] + g['half'] * g['lat'], g['c'] - g['half'] * g['lat']
+        p1, p2 = gnd(*e1), gnd(*e2)
+        if p1 and p2:
+            ends.append((p1, p2, g['virtual']))
+    if len(ends) > 1:
+        fill = img.copy()
+        for (a1, a2, _), (b1, b2, _) in zip(ends, ends[1:]):
+            cv2.fillPoly(fill, [np.array([a1, a2, b2, b1], np.int32)], (255, 200, 0))
+        img = cv2.addWeighted(fill, 0.35, img, 0.65, 0)
+    for p1, p2, virt in ends:
+        cv2.line(img, p1, p2, (0, 165, 255) if virt else (255, 60, 0), 3)
+
+    if tgt.get('target') is not None:
+        t = np.asarray(tgt['target'], float)
+        pts = [gnd(*(t * s)) for s in np.linspace(0.15, 1.0, 30)]
+        pts = [q for q in pts if q]
+        for a, b in zip(pts, pts[1:]):
+            cv2.line(img, a, b, (255, 0, 255), 3)
+        if pts:
+            cv2.drawMarker(img, pts[-1], (255, 0, 255), cv2.MARKER_STAR, 24, 3)
+    cv2.putText(img, '%s  brg %+.1f deg  gates %d' % (tgt['state'], tgt['bearing_deg'], len(gates)),
+                (10, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
+    return img

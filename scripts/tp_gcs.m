@@ -27,6 +27,8 @@ function out = tp_gcs(v, t)
 %   가산 F3 음성: [음성] 켬 -> [말하기] -> 마이크 3 s -> logs/voice/*.wav -> /tp/voice_wav -> STT -> /tp/voice_text
 %     -> tp_voice_intent (정지·재개는 규칙, 표식 변경은 F1 LLM) -> 실행. 못 알아들으면 아무것도 바꾸지 않음
 %     시험용: tp_gcs('wav', 'logs/voice/x.wav') 는 녹음 대신 그 파일을 보냄. 기록 logs/voice_log.jsonl
+%     시연용 (12-15): tp_gcs('talkfile', 'C:\...\x.wav') 는 [말하기]를 누른 것과 같게 3 s 녹음을 돌리고,
+%       끝날 때 마이크 소리 대신 그 파일(사람 목소리 녹음)을 씀. 마이크 장치는 base 변수 tp_mic (이름 일부, 없으면 기본 장치)
 %     seq 는 적용할 때마다 1 씩 늘고, valid = 1 이면 DockIn 이 setup 의 지정 표식 대신 color·shape 를 씀
 %
 %   출처: 강의 저장소 TP_manual/TP_gcs.m (지도·선체·기록·녹화). 조종 부분을 빼고 상태판과 지령 그래프를 넣음
@@ -47,6 +49,8 @@ if ischar(v) || isstring(v)
             out = result(G);
         case 'ui'                                % LLM 띠 버튼 (콜백)
             if ~isempty(G) && isvalid(G.fig), G = llm_ui(G, char(t)); end
+        case 'talkfile'                          % 시연: [말하기] 누름 + 녹음 끝에 이 파일로 바꿔 넣음
+            if ~isempty(G) && isvalid(G.fig), G.inject = char(t); G = llm_ui(G, 'talk'); end
         case 'wav'                               % 가산 F3 시험: 녹음 대신 이 wav 를 STT 에 보냄
             if ~isempty(G) && isvalid(G.fig), G = send_wav(G, char(t)); end
     end
@@ -124,7 +128,7 @@ G.order = base_or('mission', struct('text', ''));
 % 가산 AI 기능 켜기 (12-02 사용자 결정: 기본은 미션 모드, GCS 버튼으로 켤 때만 개입)
 %   G.flags 비트: 4 (값 8) = F4 residual RL 끔 (기본 0 = 켬). 1 = F2 VLM 도킹 표식 판정. /tp/ai_flags 로 파이썬 노드에, GCS 블록 출력 5 번째로 Simulink 에 감
 G.flags = 0;  G.vlmSt = 0;  G.ros = [];
-G.voiceSt = 0;  G.vSeen = '';  G.vN = 0;  G.rec = [];
+G.voiceSt = 0;  G.vSeen = '';  G.vN = 0;  G.rec = [];  G.inject = '';
 G.root = fileparts(fileparts(mfilename('fullpath')));
 if contains(mdl, 'vrx')
     try
@@ -316,7 +320,7 @@ switch a
         if ~bitget(G.flags, 2), return, end
         if G.voiceSt ~= 1, set(G.uiMsg, 'String', 'STT 가 아직 준비되지 않음 (적재 중이거나 없음)'); return, end
         try
-            G.rec = audiorecorder(16000, 16, 1);
+            G.rec = audiorecorder(16000, 16, 1, mic_id());
             set(G.rec, 'StopFcn', @(~, ~) tp_gcs('ui', 'recdone'));
             record(G.rec, 3);
             set(G.uiMsg, 'String', '듣는 중 (3 s) ...');
@@ -326,6 +330,11 @@ switch a
     case 'recdone'
         if isempty(G.rec), return, end
         y = getaudiodata(G.rec);  G.rec = [];
+        if ~isempty(G.inject)                    % 시연: 녹음 파일로 바꿈 (16 kHz 모노)
+            [y, fs] = audioread(G.inject);  y = mean(y, 2);
+            if fs ~= 16000, y = resample(y, 16000, fs); end
+            G.inject = '';
+        end
         G.vN = G.vN + 1;
         rel = sprintf('logs/voice/v%03d_%s.wav', G.vN, datestr(now, 'HHMMSS'));
         if ~isfolder(fullfile(G.root, 'logs', 'voice')), mkdir(fullfile(G.root, 'logs', 'voice')); end
@@ -556,6 +565,14 @@ function [dLat, dLon] = deg_per_m(lat0)
 a = 6378137.0;  f = 1/298.257223563;  e2 = f*(2 - f);
 W = 1 - e2*sind(lat0)^2;  M = a*(1 - e2)/W^1.5;  N = a/sqrt(W);
 dLat = rad2deg(1/M);  dLon = rad2deg(1/(N*cosd(lat0)));
+end
+
+function id = mic_id()
+% base 변수 tp_mic (장치 이름 일부, 예 'AirPods') 가 있으면 그 입력 장치, 없으면 -1 (Windows 기본)
+id = -1;  nm = base_or('tp_mic', '');
+if isempty(nm), return, end
+d = audiodevinfo;  k = find(contains({d.input.Name}, nm), 1);
+if ~isempty(k), id = d.input(k).ID; end
 end
 
 function val = base_or(nm, def)

@@ -200,3 +200,28 @@ def detect(bgr, K, T_base_cam=None, p=P):
                         plate=pl, rect=r))
     out.sort(key=lambda o: o['u'])
     return out
+
+
+BOX = {'red': (0, 0, 255), 'green': (0, 200, 0), 'blue': (255, 80, 0), 'yellow': (0, 220, 255), 'orange': (0, 140, 255)}
+
+
+def draw_overlay(bgr, det, mode='OpenCV'):
+    """detect 결과를 카메라 화면에 그림 (녹화·발표용, 12-15): 흰 판 윤곽 + 판정 색·모양·방위 + 누가 판정했는지.
+    src 'v' = VLM 판정, 'o' 또는 없음 = OpenCV 판정. 맨 위 띠에 지금 판정 방식"""
+    img = bgr.copy()
+    h, w = img.shape[:2]
+    cv2.rectangle(img, (0, 0), (w, 30), (0, 0, 0), -1)
+    cv2.putText(img, 'classifier: %s' % mode, (8, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                (255, 0, 255) if mode.startswith('VLM') else (255, 255, 0), 1, cv2.LINE_AA)
+    for d in det:
+        q = np.asarray(d['plate']['quad'], np.int32).reshape(-1, 1, 2)
+        src = 'VLM' if d.get('src') == 'v' else 'OpenCV'
+        cv2.polylines(img, [q], True, (255, 0, 255) if src == 'VLM' else (255, 255, 0), 2, cv2.LINE_AA)
+        x0, y0 = int(q[:, 0, 0].min()), int(q[:, 0, 1].min())
+        y1 = int(q[:, 0, 1].max())
+        lines = ['%s %s' % (d['color'].upper(), d['shape'].upper()), '%+.1f deg  [%s]' % (d['bearing_deg'], src)]
+        ty = y0 - 26 if y0 > 60 else y1 + 18
+        for k, t in enumerate(lines):
+            cv2.putText(img, t, (x0, ty + 18 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
+            cv2.putText(img, t, (x0, ty + 18 * k), cv2.FONT_HERSHEY_SIMPLEX, 0.5, BOX.get(d['color'], (255, 255, 255)) if k == 0 else (255, 255, 255), 1, cv2.LINE_AA)
+    return img

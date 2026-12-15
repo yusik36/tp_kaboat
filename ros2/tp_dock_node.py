@@ -12,6 +12,7 @@
 #     --classifier vlm 은 GCS 없이 처음부터 켬 (시험용)
 #   내는 것 (추가)  /tp/ai_status  std_msgs/Int32, 1 Hz   0 꺼짐 / 1 VLM 판정 중 / 2 켰지만 아직 판정 없음(모델 적재 등) / 3 Ollama 없음
 #   호출 로그: logs/vlm_node_log.jsonl
+#   /tp/placards_debug  sensor_msgs/Image  카메라 + 판 윤곽·판정·판정 출처 VLM/OpenCV (녹화·발표용, 받는 쪽이 있을 때만, 12-15)
 #
 #   받는 것   전방 카메라 영상·camera_info, TF(카메라 장착 자세)
 #   내는 것   /tp/placards  std_msgs/Float64MultiArray, 10 Hz 고정
@@ -63,6 +64,7 @@ class DockNode(Node):
         self.create_subscription(Image, a.image, self.on_img, QOS)
         self.create_subscription(CameraInfo, a.info, self.on_info, QOS)
         self.pub = self.create_publisher(Float64MultiArray, '/tp/placards', 10)
+        self.dbg = self.create_publisher(Image, '/tp/placards_debug', 1)
         self.create_timer(0.1, self.on_timer)
         self.csv = None
         if a.log:
@@ -187,6 +189,11 @@ class DockNode(Node):
                 self.vlm_job = (bgr, list(self.det))
             self.det = self.relabel(self.det)
         self.proc_t = time.monotonic()
+        if self.dbg.get_subscription_count() > 0:
+            mode = 'OpenCV'
+            if self.vlm_on:
+                mode = 'VLM qwen2.5vl:7b' if any(d.get('src') == 'v' for d in self.det) else 'VLM (loading, OpenCV fill-in)'
+            self.dbg.publish(self.br.cv2_to_imgmsg(pc.draw_overlay(bgr, self.det, mode), encoding='bgr8'))
         if self.csv:
             s = ' | '.join('%s %s %+.1f %.2f %s' % (d['color'], d['shape'], d['bearing_deg'], d['shape_score'],
                                                     d.get('src', 'o')) for d in self.det)

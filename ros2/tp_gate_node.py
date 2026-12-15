@@ -13,6 +13,8 @@
 #               [5] n_passed  인지로 센 통과 게이트 수 (게이트선을 band 안에서 넘음)
 #               [6] n_ahead   앞에 보이는 게이트 수
 #               [7] age       마지막 라이다 스캔 뒤 지난 시간 [s]
+#             /tp/gate_debug  sensor_msgs/Image  카메라 + band·통로·목표 경로 그림 (녹화·발표용)
+#               받는 쪽이 있을 때만 그림 -> 안 볼 때는 계산 부담 없음. 제어에는 안 씀
 #
 #   피지카 planner_node 에서 가져온 원칙
 #     - 침묵하지 않음: 센서가 끊겨도 10 Hz 로 계속 내고 valid=0 으로 알림 ("변화 없음"과 "센서 다운"을 구분)
@@ -182,6 +184,7 @@ class GateNode(Node):
         self.create_subscription(NavSatFix, a.gps, self.on_fix, QOS)
         self.create_subscription(Imu, a.imu, self.on_imu, QOS)
         self.pub = self.create_publisher(Float64MultiArray, '/tp/gate', 10)
+        self.dbg = self.create_publisher(Image, '/tp/gate_debug', 1)
         self.create_timer(0.1, self.on_timer)
         self.csv = None
         if a.log:
@@ -250,6 +253,7 @@ class GateNode(Node):
         xyz = np.stack([rec['x'], rec['y'], rec['z']], axis=-1).astype(np.float64)
         b = gc.to_base(xyz, self.T_bl)
         cands = gc.buoy_candidates(b)
+        bgr = None
         if (self.img is not None and self.K is not None and self.T_bc is not None
                 and time.monotonic() - self.img_t < IMG_MAX_AGE):
             bgr = self.br.imgmsg_to_cv2(self.img, desired_encoding='bgr8')
@@ -263,6 +267,10 @@ class GateNode(Node):
         self.glog.step(pose)
         self.last = tgt
         self.scan_t = now
+        if bgr is not None and self.dbg.get_subscription_count() > 0:
+            out = self.br.cv2_to_imgmsg(gc.draw_overlay(bgr, work, gates, tgt, self.K, self.T_bc), encoding='bgr8')
+            out.header = self.img.header
+            self.dbg.publish(out)
         if self.csv:
             nr = sum(1 for c in work if c['color'] == 'red')
             ng = sum(1 for c in work if c['color'] == 'green')

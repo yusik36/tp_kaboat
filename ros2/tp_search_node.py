@@ -8,6 +8,7 @@
 #               [0] seq     발행 순번
 #               [1] age     마지막 라이다 스캔 뒤 지난 시간 [s]
 #               [2 + 4i ...] 색 i (0 빨강, 1 초록, 2 노랑) 마다  valid, bearing_deg(우현 +), range [m], area [px]
+#             /tp/buoys_debug  sensor_msgs/Image  카메라 + 잡은 부표 상자·거리·방위 (녹화·발표용, 받는 쪽이 있을 때만)
 #             방위·거리만 냄. 선회 중심 추정·선수각·속도 지령은 Simulink BuoyIn·tp_guidance (C2)
 #
 #   tp_gate_node.py 의 원칙을 그대로 따름: 침묵하지 않음(끊겨도 valid=0 으로 10 Hz), 낡은 값 금지(0.4 s)
@@ -55,6 +56,7 @@ class SearchNode(Node):
         self.create_subscription(Image, a.image, self.on_img, QOS)
         self.create_subscription(CameraInfo, a.info, self.on_info, QOS)
         self.pub = self.create_publisher(Float64MultiArray, '/tp/buoys', 10)
+        self.dbg = self.create_publisher(Image, '/tp/buoys_debug', 1)
         self.create_timer(0.1, self.on_timer)
         self.csv = None
         if a.log:
@@ -99,6 +101,10 @@ class SearchNode(Node):
         bgr = self.br.imgmsg_to_cv2(self.img, desired_encoding='bgr8')
         self.res = sb.detect(b, bgr, self.K, self.T_bc)
         self.scan_t = time.monotonic()
+        if self.dbg.get_subscription_count() > 0:
+            out = self.br.cv2_to_imgmsg(sb.draw_overlay(bgr, self.res), encoding='bgr8')
+            out.header = self.img.header
+            self.dbg.publish(out)
         if self.csv:
             row = ['%.3f' % self.scan_t]
             for c in sb.ORDER:

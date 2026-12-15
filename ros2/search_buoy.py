@@ -132,3 +132,26 @@ def detect(b, bgr, K, T_base_cam, p=P):
             r['blob'] = blob
             out[c] = r
     return out
+
+
+# ── 디버그 그림 (발표·녹화용. 계산에는 안 씀) ──────────────────────────────
+BOX = {'red': (0, 0, 255), 'green': (0, 200, 0), 'yellow': (0, 220, 255)}
+
+
+def draw_overlay(bgr, res):
+    """detect 결과를 카메라 화면에 그림: 색마다 잡은 덩어리 상자 + 라이다로 잰 거리·방위.
+    가운데 세로선 = 선수 방향. 옆걸음 선회는 이 선에 부표를 붙잡아 둔 채 돎"""
+    img = bgr.copy()
+    h, w = img.shape[:2]
+    cv2.line(img, (w // 2, 0), (w // 2, h), (255, 255, 255), 1, cv2.LINE_AA)
+    for c in ORDER:
+        r = res.get(c)
+        if not r:
+            continue
+        u0, u1, v0, v1 = r['blob'][:4]
+        cv2.rectangle(img, (u0, v0), (u1, v1), BOX[c], 2)
+        txt = '%s %.1f m %+.1f deg' % (c.upper(), r['range'], r['bearing_deg'])
+        ty = v0 - 8 if v0 > 24 else v1 + 20
+        cv2.putText(img, txt, (u0, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(img, txt, (u0, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.55, BOX[c], 1, cv2.LINE_AA)
+    return img

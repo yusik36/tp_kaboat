@@ -15,7 +15,7 @@
 | VRX 워크스페이스 | `~/vrx_ws` (다르면 `VRX_WS=<경로>`) |
 | 강의 저장소 Capstone-Design | `~/Capstone-Design` 또는 `~/capstone_ws/Capstone-Design` (다르면 `CAPSTONE_DIR=<경로>`). 월드·배 모델과 W09 회피기 실행 파일을 여기서 씀 |
 | MATLAB R2024b + Simulink, Stateflow, ROS Toolbox | Windows. R2025b 는 VRX 와 DDS 가 안 맞음 |
-| (가산 F1·F2) Ollama + `qwen2.5:7b`, `qwen2.5vl:7b` | 없어도 본 임무는 돎 |
+| (가산 F1·F2) Ollama + `qwen2.5:7b`, `qwen2.5vl:7b` | LLM·VLM 은 모델을 돌리는 PC 안(로컬)에서 실행하므로, 돌리려면 **본인 PC(MATLAB 이 도는 Windows)에 Ollama 를 설치**(https://ollama.com/download)하고 켜 둔 뒤 두 모델을 `ollama pull` 해야 함. 없어도 본 임무는 돎(규칙 파서·OpenCV 로 대신) |
 | (가산 F3) `.venv-stt` (faster-whisper) | 없어도 본 임무는 돎 |
 | (가산 F4 재학습만) Reinforcement Learning·Deep Learning Toolbox | 주행에는 필요 없음 |
 
